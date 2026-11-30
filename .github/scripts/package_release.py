@@ -11,7 +11,7 @@ import zipfile
 REQUIRED = {"VERSION.json", "quant_price_live.exe", "START_QUANT_PRICE_LIVE.cmd",
             "WORKBENCH_GUIDE_RU.md", "WORKBENCH_GUIDE.html", "RELEASE_NOTES_RU.md",
             "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll",
-            "Qt6Concurrent.dll", "Qt6WebSockets.dll", "platforms/qwindows.dll", "platforms/qoffscreen.dll",
+            "Qt6WebSockets.dll", "platforms/qwindows.dll", "platforms/qoffscreen.dll",
             "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll",
             "docs/defense/example.qpl.json", "docs/defense/example.qps.json",
             "docs/defense/REPORT_RU.md", "docs/defense/report.html", "docs/defense/result.json",
