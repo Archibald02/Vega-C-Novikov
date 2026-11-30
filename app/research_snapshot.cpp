@@ -10,6 +10,10 @@
 #include <stdexcept>
 namespace live {
 namespace {
+const QTimeZone &moscow_zone() {
+    static const QTimeZone zone("Europe/Moscow");
+    return zone;
+}
 constexpr auto engine = "qpl-single-backtest-v5";
 void require(bool condition) {
     if (!condition)
@@ -319,7 +323,7 @@ QJsonArray trials_json(const std::vector<quant::Trial> &trials) {
     }
     return rows;
 }
-QJsonObject checks_json(const ResearchChecks &r) {
+QJsonObject checks_json(const ResearchChecks &r, bool holdout_baseline = true) {
     QJsonArray folds, band;
     for (const auto &f : r.walk.folds)
         folds.append(QJsonArray{static_cast<int>(f.train_begin), static_cast<int>(f.test_begin),
@@ -338,9 +342,11 @@ QJsonObject checks_json(const ResearchChecks &r) {
             {"returns", doubles(std::vector<double>(b.returns.begin(), b.returns.end()))},
             {"drawdowns", doubles(std::vector<double>(b.drawdowns.begin(), b.drawdowns.end()))},
             {"band", band}, {"terminal_returns", doubles(b.terminal_returns)}};
-    if (r.holdout_split)
-        o["holdout"] = QJsonObject{{"frozen", config_json(r.holdout.frozen)},
-                                   {"test", result_json(r.holdout.test)}};
+    if (r.holdout_split) {
+        QJsonObject final{{"frozen", config_json(r.holdout.frozen)}, {"test", result_json(r.holdout.test)}};
+        if (holdout_baseline) final["baseline"] = result_json(r.holdout.baseline);
+        o["holdout"] = final;
+    }
     return o;
 }
 bool same(const QJsonValue &a, const QJsonValue &b) {
@@ -375,14 +381,13 @@ bool same(const QJsonValue &a, const QJsonValue &b) {
     }
     return a == b;
 }
-} // namespace
-ResearchChecks run_research_checks(const std::vector<quant::Bar> &bars, const quant::SimConfig &config,
-                                  const quant::SimResult &original, ResearchChecks r,
-                                  const std::atomic<bool> &cancelled) {
+ResearchChecks replay_checks(const std::vector<quant::Bar> &bars, const quant::SimConfig &config,
+                            const quant::SimResult &original, ResearchChecks r,
+                            const std::atomic<bool> &cancelled, quant::BuyHoldModel model) {
     require(!bars.empty() && bars.size() <= 5000);
     validate_checks(r, bars.size());
     auto check = [&] { if (cancelled.load()) throw std::runtime_error("Research replay cancelled"); };
-    check(); r.baseline = quant::buy_hold(bars, config);
+    check(); r.baseline = quant::buy_hold(bars, config, 0, model);
     check(); r.walk = quant::walk_forward(bars, config, r.train, r.test, &cancelled);
     check(); r.robustness = quant::robustness(bars, config, &cancelled);
     check();
@@ -390,6 +395,13 @@ ResearchChecks run_research_checks(const std::vector<quant::Bar> &bars, const qu
     check();
     if (r.holdout_split) r.holdout = quant::final_holdout(bars, config, r.holdout_split, r.holdout_gap, &cancelled);
     check(); return r;
+}
+} // namespace
+
+ResearchChecks run_research_checks(const std::vector<quant::Bar> &bars, const quant::SimConfig &config,
+                                  const quant::SimResult &original, ResearchChecks settings,
+                                  const std::atomic<bool> &cancelled) {
+    return replay_checks(bars, config, original, std::move(settings), cancelled, quant::BuyHoldModel::HoldToEnd);
 }
 QByteArray encode_snapshot(const ReplaySnapshot &s, const QString &source, const QString &name,
                            const QString &hypothesis) {
@@ -411,7 +423,7 @@ QByteArray encode_snapshot(const ReplaySnapshot &s, const QString &source, const
                                                  {"reference", result_json(s.reference)}};
     if (s.research) {
         validate_checks(*s.research, s.bars.size());
-        root["schema"] = 6;
+        root["schema"] = 8;
         root["research"] = QJsonObject{{"settings", check_settings(*s.research)},
                                        {"reference", checks_json(*s.research)}};
     }
@@ -431,7 +443,8 @@ QString verify_snapshot(const QByteArray &bytes, const std::atomic<bool> &cancel
     const bool legacy_two = root["schema"] == 2 && root["engine"] == "qpl-single-backtest-v2";
     const bool legacy_three = root["schema"] == 3 && root["engine"] == "qpl-single-backtest-v3";
     const bool legacy_four = root["schema"] == 4 && root["engine"] == "qpl-single-backtest-v4";
-    const bool full = root["schema"] == 6 && root["engine"] == engine;
+    const auto version = root["schema"];
+    const bool full = (version == 6 || version == 7 || version == 8) && root["engine"] == engine;
     require(root.size() == (full ? 11 : 10) && root["format"] == "QuantPriceLiveSnapshot" &&
             (legacy || legacy_two || legacy_three || legacy_four ||
              (root["schema"] == 5 && root["engine"] == engine) || full));
@@ -455,8 +468,7 @@ QString verify_snapshot(const QByteArray &bytes, const std::atomic<bool> &cancel
         const double t = a[0].toDouble(), end = a[1].toDouble();
         require(t >= 1 && t <= 32503680000000. && end >= 1 && end <= 32503852800000. && std::floor(t) == t &&
                 std::floor(end) == end);
-        const auto offset = QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(t))
-                                .toTimeZone(QTimeZone("Europe/Moscow"))
+        const auto offset = QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(t), moscow_zone())
                                 .offsetFromUtc();
         require(a[7].toDouble() == offset);
         bars.push_back({static_cast<qint64>(t), static_cast<qint64>(end), a[2].toDouble(), a[3].toDouble(),
@@ -487,18 +499,20 @@ QString verify_snapshot(const QByteArray &bytes, const std::atomic<bool> &cancel
         auto settings = parse_check_settings(saved["settings"], bars.size());
         if (cancelled.load()) return QStringLiteral("Проверка отменена.");
         ResearchChecks replay;
-        try { replay = run_research_checks(bars, c, actual, settings, cancelled); }
+        const auto model = version == 8 ? quant::BuyHoldModel::HoldToEnd : quant::BuyHoldModel::LegacyStrategyExit;
+        try { replay = replay_checks(bars, c, actual, settings, cancelled, model); }
         catch (...) { if (cancelled.load()) return QStringLiteral("Проверка отменена."); throw; }
-        if (!same(saved["reference"], checks_json(replay)))
+        if (!same(saved["reference"], checks_json(replay, version != 6)))
             return QStringLiteral("НЕ СОВПАЛО: торговые проверки исследования отличаются от эталона.");
-        return QStringLiteral("СОВПАЛО: исходный бэктест, база, walk-forward (%1 окон), сетка (9), "
+        return QStringLiteral("СОВПАЛО: исходный бэктест, база (%5), walk-forward (%1 окон), сетка (9), "
                               "стресс (6), bootstrap: %2, holdout: %3. Ручных запусков записано: %4. "
                               "Допуск 1e-9 относительный + 1e-7 абсолютный. Проверена согласованность "
                               "файла, не авторство или независимость выбора стратегии.")
             .arg(replay.walk.folds.size())
             .arg(settings.bootstrap_enabled ? QStringLiteral("повторён") : QStringLiteral("выключен"))
-            .arg(settings.holdout_split ? QStringLiteral("повторён") : QStringLiteral("не открывался"))
-            .arg(settings.manual_attempts);
+            .arg(settings.holdout_split ? (version != 6 ? QStringLiteral("стратегия и база на одном периоде повторены") : QStringLiteral("повторён; база финального периода в старой схеме не проверялась")) : QStringLiteral("не открывался"))
+            .arg(settings.manual_attempts)
+            .arg(version == 8 ? QStringLiteral("удержание до конца") : QStringLiteral("модель снимка схемы %1").arg(version.toInt()));
     }
     return QStringLiteral("СОВПАЛО: %1 свечей, %2 исполнений. Капитал, просадка, метрики и журнал "
                           "воспроизведены (допуск 1e-9 относительный + 1e-7 абсолютный). Проверена "

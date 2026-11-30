@@ -176,7 +176,7 @@ void ResearchPanel::setup_experiments(QVBoxLayout *layout) {
     });
     compare_experiments();
 }
-void ResearchPanel::snapshot_operation(bool save) {
+void ResearchPanel::snapshot_operation(bool save, const QString &source_path) {
     if (snapshot_worker_->isRunning() || worker_->isRunning() || loading_ || exporting_) {
         status_->setText(QStringLiteral("Дождитесь текущего расчёта или экспорта. Задачу можно отменить."));
         return;
@@ -201,8 +201,9 @@ void ResearchPanel::snapshot_operation(bool save) {
             return;
         }
     }
-    const auto path =
-        save
+    auto path = source_path;
+    if (path.isEmpty())
+        path = save
             ? QFileDialog::getSaveFileName(
                   this,
                   QStringLiteral("Снимок содержит исходные цены, виртуальный капитал, правила и сделки"), {},

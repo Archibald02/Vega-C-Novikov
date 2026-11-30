@@ -60,6 +60,17 @@ class ReleasePackageTest(unittest.TestCase):
         line = "0" * 64 + "  VERSION.json\n"
         with self.assertRaises(ValueError): module.checksums(line + line)
 
+    def test_defense_files_and_app_local_runtime_are_required(self):
+        for name in ("docs/defense/example.qpl.json", "docs/defense/example.qps.json",
+                     "docs/defense/report.html", "msvcp140.dll"):
+            with self.subTest(name=name):
+                path = self.bundle / name
+                path.unlink()
+                self.hashes()
+                with self.assertRaisesRegex(ValueError, "Incomplete Windows bundle"):
+                    module.verify_bundle(self.bundle, COMMIT, "6.1.0")
+                path.write_bytes(b"fixture")
+
 
 if __name__ == "__main__":
     unittest.main()

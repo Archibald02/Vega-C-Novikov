@@ -72,13 +72,24 @@ jobs:
           Copy-Item build/Release/quant_price_live.exe dist/
           windeployqt --release --no-translations --no-compiler-runtime dist/quant_price_live.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Distribute the app-local x64 CRT from Visual Studio's redistributable files.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio C++ redistributable files not found' }
+          $crt = Get-ChildItem (Join-Path $vs 'VC/Redist/MSVC') -Directory |
+            Where-Object { $_.Name -match '^\d+(\.\d+)+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Get-ChildItem (Join-Path $_.FullName 'x64') -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue } |
+            Select-Object -First 1
+          if (-not $crt) { throw 'x64 application-local CRT not found' }
+          Copy-Item (Join-Path $crt.FullName '*.dll') dist/
           # windeployqt includes qwindows, but the headless package test also needs offscreen.
           Copy-Item (Join-Path $env:QT_ROOT_DIR 'plugins/platforms/qoffscreen.dll') dist/platforms/
           Copy-Item README.md,RELEASE_NOTES_RU.md,GUIDE_WINDOWS_RU.md,START_HERE.html,THIRD_PARTY.md,PRIVACY.md,VERIFICATION.md,LAB_GUIDE_RU.md,LAB_GUIDE.html,WORKBENCH_GUIDE_RU.md,WORKBENCH_GUIDE.html,START_QUANT_PRICE_LIVE.cmd,LICENSE dist/
           Copy-Item licenses dist/licenses -Recurse
           Copy-Item docs dist/docs -Recurse
           $version = (Get-Content build/app-version.txt -Raw -ErrorAction Stop).Trim()
-          $manifest = @{ version = $version; commit = $env:GITHUB_SHA; platform = 'Windows x64'; qt = '6.8.3'; source = 'https://github.com/Archibald02/Vega-C-Novikov'; runtime = 'Microsoft Visual C++ Redistributable x64'; }
+          $manifest = @{ version = $version; commit = $env:GITHUB_SHA; platform = 'Windows x64'; qt = '6.8.3'; source = 'https://github.com/Archibald02/Vega-C-Novikov'; runtime = 'Microsoft Visual C++ CRT x64, app-local'; }
           $manifest | ConvertTo-Json | Set-Content -Encoding UTF8 dist/VERSION.json
           $licenses = Join-Path $env:QT_ROOT_DIR 'Licenses'
           if (Test-Path $licenses) { Copy-Item $licenses dist/QtLicenses -Recurse }
@@ -106,8 +117,27 @@ jobs:
           if ($process.ExitCode -ne 0) { exit $process.ExitCode }
           }
           exit 0
-      - name: Save Windows application
+      - name: Verify defense workflow from the Windows ZIP offline
         if: runner.os == 'Windows'
+        timeout-minutes: 4
+        shell: pwsh
+        run: ./.github/scripts/check_defense_package.ps1
+      - name: Upload verified Windows ZIP
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: release-output/QuantPriceLive-*-Windows-x64.zip
+          archive: false
+          if-no-files-found: error
+      - name: Upload PDF exported during the offline check
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: release-output/defense-export.pdf
+          archive: false
+          if-no-files-found: error
+      - name: Save Windows application
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: QuantPriceLive-Windows-x64
@@ -162,7 +192,7 @@ jobs:
 
   release:
     name: Publish verified Windows release
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     needs: [build, documentation, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 10
