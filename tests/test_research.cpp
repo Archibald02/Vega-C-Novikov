@@ -476,3 +476,71 @@ TEST_CASE("Session limits use supplied historical timezone offset rather than fi
     data[0].utc_offset_seconds = 60000;
     CHECK_THROWS(validate_bars(data));
 }
+TEST_CASE("Full-range buy-hold ignores SMA exits and accounts for both executions") {
+    std::vector<double> prices;
+    for (int i = 0; i < 40; ++i)
+        prices.push_back(i < 20 ? 100 + 2 * i : 138 - 3 * (i - 19));
+    const auto data = bars(prices);
+    auto c = base();
+    c.strategy.fast = 3;
+    c.strategy.slow = 7;
+    const auto legacy = buy_hold(data, c, 0, BuyHoldModel::LegacyStrategyExit);
+    REQUIRE(legacy.journal.size() == 3);
+    CHECK(legacy.journal.back().time == data[23].time);
+    CHECK(legacy.metrics.total_return == doctest::Approx(.26));
+
+    const auto hold = buy_hold(data, c);
+    REQUIRE(hold.journal.size() == 2);
+    CHECK(hold.journal.front().quantity == 10);
+    CHECK(hold.journal.front().time == data.front().time);
+    CHECK(hold.journal.back().quantity == -10);
+    CHECK(hold.journal.back().time == data.back().time);
+    CHECK(hold.metrics.total_return == doctest::Approx(-.22));
+    CHECK(hold.metrics.max_drawdown == doctest::Approx(1. - 78. / 138.));
+
+    c.commission_rate = .001;
+    c.fixed_fee = 1;
+    c.spread_bps = 8;
+    c.slippage_bps = 3;
+    c.signal_delay = 2;
+    const auto net = buy_hold(data, c);
+    REQUIRE(net.journal.size() == 2);
+    CHECK(net.journal.front().time == data.front().time);
+    CHECK(net.journal.back().time == data.back().time);
+    const double buy = 100 * 1.0007, sell = 78 * .9993;
+    const auto units = std::floor((c.initial_cash - c.fixed_fee) / (buy * (1 + c.commission_rate)));
+    const double cash = c.initial_cash - units * buy * (1 + c.commission_rate) - c.fixed_fee;
+    const double peak = cash + units * 138;
+    const double end = cash + units * sell * (1 - c.commission_rate) - c.fixed_fee;
+    CHECK(net.journal.front().quantity == units);
+    CHECK(net.journal.back().quantity == -units);
+    CHECK(net.metrics.total_return == doctest::Approx(end / c.initial_cash - 1));
+    CHECK(net.metrics.max_drawdown == doctest::Approx(1 - end / peak));
+}
+TEST_CASE("Final strategy and buy-hold score the same falling suffix from fresh cash") {
+    std::vector<double> prices;
+    for (int i = 0; i < 200; ++i) prices.push_back(i < 160 ? 100 + 2. * i : 418 - 5. * (i - 160));
+    const auto data = bars(prices);
+    auto c = base(); c.strategy.buy_hold = false;
+    c.commission_rate = .001; c.fixed_fee = 1; c.spread_bps = 8; c.slippage_bps = 3;
+    const auto r = final_holdout(data, c, 160, 5);
+    const auto whole = buy_hold(data, c);
+    CHECK(r.baseline.equity == buy_hold(data, r.frozen, 165).equity);
+    REQUIRE(r.baseline.metrics.total_return < 0);
+    REQUIRE(whole.metrics.total_return > 0);
+    CHECK(r.baseline.start_time == data[165].time);
+    CHECK(r.test.start_time == r.baseline.start_time);
+    CHECK(r.test.times == r.baseline.times);
+    CHECK(r.test.equity.front() == c.initial_cash);
+    CHECK(r.baseline.equity.front() == c.initial_cash);
+    for (const auto &s : {r.test, r.baseline})
+        for (const auto &e : s.journal) CHECK(e.time >= data[165].time);
+    const double buy = data[165].open * 1.0007, sell = data.back().close * .9993;
+    const auto units = std::floor((c.initial_cash - c.fixed_fee) / (buy * (1 + c.commission_rate)));
+    const double final_cash = c.initial_cash - units * buy * (1 + c.commission_rate) - c.fixed_fee +
+                              units * sell * (1 - c.commission_rate) - c.fixed_fee;
+    CHECK(r.baseline.metrics.total_return == doctest::Approx(final_cash / c.initial_cash - 1).epsilon(1e-10));
+    CHECK(r.baseline.metrics.max_drawdown > 0);
+    CHECK(r.test.metrics.max_drawdown < r.baseline.metrics.max_drawdown);
+    CHECK_THROWS(final_holdout(std::vector<Bar>(data.begin(), data.begin() + 100), c, 80, 15));
+}

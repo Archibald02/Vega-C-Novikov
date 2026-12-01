@@ -10,6 +10,10 @@ allow replacement of the dynamically linked Qt libraries and satisfy the applica
 The source and CI package include LGPLv3 and GPLv3 license texts in licenses/.
 The CI additionally copies the Qt SDK Licenses folder when present.
 
+The Windows ZIP includes the app-local x64 Microsoft Visual C++ runtime DLLs
+from Visual Studio's redistributable directory.
+Redistribution terms: https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+
 Test framework doctest 2.4.12: MIT, https://github.com/doctest/doctest/tree/v2.4.12
 Google Benchmark 1.9.4: Apache-2.0, https://github.com/google/benchmark/tree/v1.9.4
 Those dependencies are fetched by CMake, not copied into this source archive.
