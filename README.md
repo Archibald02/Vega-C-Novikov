@@ -2,7 +2,9 @@
 
 Quant Price Live показывает котировки и свечи российских акций и проверяет торговые правила на истории. Численные расчёты написаны на C++17, интерфейс на Qt 6.
 
-[Windows ZIP в описании PR №6](https://github.com/Archibald02/Vega-C-Novikov/pull/6) · [Маршрут защиты](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
+[Скачать для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest) · [Маршрут защиты](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
+
+[Все 19 требований и тесты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/requirements.md) · [UML и взаимодействие модулей](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/uml.md)
 
 ## Опыт из терминала
 
@@ -29,7 +31,7 @@ Buy and hold | -9.4154205600 | 20.1357412971
 
 ## Запуск на Windows
 
-Скачайте `QuantPriceLive-6.18.1-Windows-x64.zip` по ссылке в описании PR №6. Для скачивания войдите в GitHub. Полностью распакуйте архив и запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. В этом же архиве лежат консольная программа и файлы DEMO. Пакет рассчитан на Windows 10/11 x64. [Архив для защиты](https://github.com/Archibald02/Vega-C-Novikov/pull/6)
+Скачайте `QuantPriceLive-6.18.1-Windows-x64.zip` из раздела Assets в GitHub Releases. Полностью распакуйте архив и запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. В этом же архиве лежат консольная программа и файлы DEMO. Пакет рассчитан на Windows 10/11 x64. [Архив для защиты](https://github.com/Archibald02/Vega-C-Novikov/releases/latest)
 
 Кнопка «Начать с ДЕМО» открывает синтетические данные без сети. Для просмотра рыночных данных откройте «Котировки», выберите MOEX ISS и нажмите «Запустить котировки». Возраст ответа виден в «Котировках», происхождение и пропуски свечей в «Качестве». Поиск по разделам открывается сочетанием **Ctrl+K**. [Руководство пользователя](WORKBENCH_GUIDE_RU.md)
 

@@ -41,4 +41,4 @@ python docs/defense/export_cli_input.py > docs/defense/example.sma
 ./build-cli/quant_holdout < docs/defense/example.sma
 ```
 
-Готовый консольный EXE входит в Windows ZIP из проверок PR №6. Из распакованного архива запустите в PowerShell `.\quant_holdout.exe docs/defense/example.sma`. Там же есть `quant_price_live.exe` для графического сценария. [Комплект для Windows](https://github.com/Archibald02/Vega-C-Novikov/pull/6)
+Готовый консольный EXE входит в Windows ZIP из GitHub Releases. Из распакованного архива запустите в PowerShell `.\quant_holdout.exe docs/defense/example.sma`. Там же есть `quant_price_live.exe` для графического сценария. [Комплект для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest)

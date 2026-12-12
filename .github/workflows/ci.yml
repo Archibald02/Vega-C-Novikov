@@ -144,7 +144,7 @@ jobs:
           archive: false
           if-no-files-found: error
       - name: Save Windows application
-        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[release] ')))
         uses: actions/upload-artifact@v4
         with:
           name: QuantPriceLive-Windows-x64
@@ -199,7 +199,7 @@ jobs:
 
   release:
     name: Publish verified Windows release
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[release] ')))
     needs: [build, documentation, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 10
