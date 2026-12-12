@@ -43,6 +43,12 @@ jobs:
             build/gui-visuals.png
             build/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
+      - name: Build and test the console without Qt
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build-cli -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=OFF -DBUILD_BENCHMARKS=OFF -DFETCHCONTENT_SOURCE_DIR_DOCTEST="$PWD/build/_deps/doctest-src"
+          cmake --build build-cli --parallel 2
+          ctest --test-dir build-cli --output-on-failure --verbose
       - name: Address and undefined behavior sanitizers (Linux)
         if: runner.os == 'Linux'
         env:
@@ -70,6 +76,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/Release/quant_price_live.exe dist/
+          Copy-Item build/Release/quant_holdout.exe dist/
           windeployqt --release --no-translations --no-compiler-runtime dist/quant_price_live.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Distribute the app-local x64 CRT from Visual Studio's redistributable files.

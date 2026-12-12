@@ -2,7 +2,30 @@
 
 Quant Price Live показывает котировки и свечи российских акций и проверяет торговые правила на истории. Численные расчёты написаны на C++17, интерфейс на Qt 6.
 
-[Windows ZIP 6.18.1](https://github.com/Archibald02/Vega-C-Novikov/actions/runs/49002357034/artifacts/16629210635) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Ход расчёта](docs/pipeline.md) · [Тесты и исследования](docs/research.md)
+[Windows ZIP с GUI 6.18.1](https://github.com/Archibald02/Vega-C-Novikov/actions/runs/49002357034/artifacts/16629210635) · [Маршрут защиты и комплект с консолью](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
+
+## Опыт из терминала
+
+Из корня репозитория выполните команды ниже. Для этой сборки достаточно CMake 3.20+ и компилятора C++17.
+
+```bash
+cmake -S . -B build-cli -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=OFF -DBUILD_TESTING=OFF -DBUILD_BENCHMARKS=OFF
+cmake --build build-cli --config Release --target quant_holdout
+./build-cli/quant_holdout docs/defense/example.sma
+```
+
+Для генератора Visual Studio исполняемый файл находится в `build-cli/Release/quant_holdout.exe`. Без аргумента программа читает стандартный ввод. Ожидаемый результат на синтетических свечах DEMO:
+
+```text
+Dataset: DEMO
+Final period UTC: [2025-06-29T21:00:00Z, 2025-11-03T21:00:00Z)
+Candles: 91
+Model | Net return (%) | Max drawdown (%)
+SMA 5/20 | -6.6665351450 | 9.8949746597
+Buy and hold | -9.4154205600 | 20.1357412971
+```
+
+Сборка и запуск этого опыта работают без Qt, дисплея и сети. При ошибке входа программа пишет причину в stderr и завершается с ненулевым кодом. [Формат файла и критерии приёмки](docs/defense.md)
 
 ## Запуск на Windows
 
@@ -73,7 +96,7 @@ Quant Price Live показывает котировки и свечи росс�
 | Область | Условия |
 | --- | --- |
 | Запуск готового пакета | Windows 10/11 x64. Qt и библиотеки Visual C++ входят в Windows ZIP. |
-| Сборка | Git, CMake 3.20+, компилятор C++17, Qt 6.5+ с Widgets, Network, WebSockets и Concurrent. CI использует Qt 6.8.3 и проверяет сборку на Windows и Linux. |
+| Сборка | Git, CMake 3.20+, компилятор C++17. Для GUI нужен Qt 6.5+ с Widgets, Network, WebSockets и Concurrent. Для CTest нужен Python 3. CI использует Qt 6.8.3 и проверяет сборку на Windows и Linux. |
 | Подключение | Для рыночных данных нужен доступ к публичному MOEX ISS. Ключ и регистрация не требуются. Котировки могут поступать с задержкой. |
 | Отзывчивость и объём данных | Сетевой ввод и тяжёлые расчёты выполняются асинхронно. До 20 тикеров в таблице котировок и до 6 серий по 5000 свечей в исследовании. |
 | Приватность и безопасность | Виртуальное исполнение без реальных поручений. Токены не записываются, TLS проверяется. Экспорт исследований и локальная запись публичных свечей выполняются по явной команде. |
@@ -92,7 +115,9 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Архитектура
 
-![Путь данных Quant Price Live от MOEX или ДЕМО через проверку и численное ядро к интерфейсу и локальному экспорту](docs/architecture.png)
+![Консоль читает QPL-SMA-1, Qt читает рыночные и локальные данные. Оба приложения используют численное ядро C++17](docs/architecture.png)
+
+У консоли и Qt свои форматы ввода и вывода. Финальный расчёт выполняет одна функция `quant::final_holdout`. [Архитектурное решение](docs/adr-cli.md)
 
 | Модуль | Ответственность | Точки входа в код |
 | --- | --- | --- |
@@ -100,6 +125,7 @@ ctest --test-dir build -C Release --output-on-failure
 | Источники и транспорт | Раздельное получение снимков LAST и истории OHLCV, разбор ответов, тайм-ауты и отмена запросов. | [`market_feed.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_feed.cpp) · [`market_history.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_history.cpp) · [`json_http.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/json_http.cpp) |
 | Контроль качества и история | Проверка и согласование свечей, календарная сверка, ограниченный каталог в RAM и необязательный дисковый кэш. | [`history_manager.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_manager.cpp) · [`history_calendar.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_calendar.cpp) · [`history_disk_cache.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_disk_cache.cpp) |
 | Численное ядро | Расчёты C++17 без зависимости от Qt. Индикаторы, статистика, бэктест, устойчивость и портфель. | [`include/quant/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/include/quant) · [`src/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/src) |
+| Консоль | Читает свечи и параметры опыта из файла или stdin, выводит сравнение моделей в stdout. | [`cli/holdout.cpp`](cli/holdout.cpp) |
 | Исследование и виртуальный счёт | Передача настроек в движок, фоновые расчёты, графики, журнал решений и контроль риска. | [`research_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_panel.cpp) · [`research_workbench.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_workbench.cpp) · [`portfolio_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/portfolio_panel.cpp) |
 | Экспорт и повторение | Локальные проекты, отчёты и проверяемые снимки с параметрами и эталонными результатами. | [`research_snapshot.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_snapshot.cpp) · [`research_experiments.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_experiments.cpp) |
 
