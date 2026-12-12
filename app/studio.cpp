@@ -3,6 +3,7 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QMenu>
@@ -21,7 +22,8 @@ using namespace studio_data;
 const QStringList pages = {
     "Обзор и качество", "Календарь",      "Сделки на свечах", "Сравнение", "Устойчивость",
     "Прогноз цены",     "Волатильность",  "Сценарии риска",   "Пары",      "Портфель",
-    "Выплаты и сплиты", "Урок о будущем", "Словарь",          "Скринер",   "Разбор результата"};
+    "Выплаты и сплиты", "Урок о будущем", "Словарь",          "Скринер",   "Разбор результата",
+    "Сравнить шаблоны", "Риск и ориентир"};
 const QColor teal("#4be0ba"), amber("#fac476"), red("#ff8893"), blue("#80b9ff");
 QString number(double x, int digits = 3) {
     return std::isfinite(x) ? QString::number(x, 'f', digits) : QStringLiteral("—");
@@ -698,6 +700,99 @@ void review(QVBoxLayout *l, Data d, Results r) {
     note(l, "Изменение критерия затрагивает прогноз. Выбор пары и окна влияет на совместные ряды. "
             "Параметры выхода и исключения запускают прогоны правил. При закрытии студии кэш сбрасывается.");
 }
+void template_page(QVBoxLayout *l, Data d) {
+    note(l, "Сравните правила в одинаковых условиях", true);
+    note(l, "Каждый вариант стартует с одним капиталом и вашими издержками. Пропускаем слишком длинные окна. "
+            "Подбор по одной истории повышает риск переобучения. Для проверки зафиксируйте правило и "
+            "откройте новый период.");
+    auto *run = new QPushButton("Сравнить 35 вариантов");
+    l->addWidget(run);
+    auto *message = note(l, "Расчёт запустится только по кнопке. Переход в другой раздел его отменит.");
+    auto *t = table(l, {"Модель", "Итог", "Просадка", "Сделки", "Комиссии", "Оборот"}, 10);
+    t->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    t->setRowCount(0);
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    auto *watcher = new QFutureWatcher<std::vector<Score>>(run);
+    QObject::connect(run, &QObject::destroyed, [cancel] { cancel->store(true); });
+    QObject::connect(run, &QPushButton::clicked, run, [=] {
+        run->setEnabled(false);
+        message->setText("Выполняются независимые прогоны…");
+        watcher->setFuture(QtConcurrent::run([d, cancel] {
+            try {
+                return compare_templates(d->assets.front(), d->config, cancel.get());
+            } catch (const std::exception &) {
+                return std::vector<Score>{};
+            }
+        }));
+    });
+    QObject::connect(watcher, &QFutureWatcher<std::vector<Score>>::finished, t, [=] {
+        const auto scores = watcher->result();
+        message->setText(
+            scores.empty()
+                ? "Не удалось выполнить прогон. Проверьте периоды и параметры счёта."
+                : QString("Выполнено %1 из 35. Порядок соответствует библиотеке правил.").arg(scores.size()));
+        t->setRowCount(int(scores.size()));
+        int i = 0;
+        for (auto &s : scores) {
+            const auto &m = s.metrics;
+            row(t, i++,
+                {QString::fromStdString(s.name), pct(m.total_return), pct(m.max_drawdown),
+                 QString::number(m.closed_trades), number(m.fees, 2), number(m.turnover)});
+        }
+        if (scores.empty())
+            run->setEnabled(true);
+    });
+}
+void benchmark_page(QVBoxLayout *l, Results r) {
+    note(l, "Риск по сравнению с удержанием", true);
+    if (r->t.comparison.size() < 2) {
+        note(l, "Нужен завершённый расчёт правил.");
+        return;
+    }
+    auto *form = new QFormLayout;
+    auto input = [form](QString label, double minimum, double maximum) {
+        auto *field = new QDoubleSpinBox;
+        field->setRange(minimum, maximum);
+        field->setDecimals(4);
+        field->setSuffix(" %");
+        form->addRow(label, field);
+        return field;
+    };
+    auto *rate = input("Безрисковая ставка за одну свечу", -99., 100.);
+    auto *tax = input("Условный сбор с положительной прибыли", 0, 100);
+    auto *inflation = input("Инфляция за весь период", -99., 10000.);
+    l->addLayout(form);
+    auto *t = table(l, {"Сценарий", "α", "β", "Трейнор", "Omega", "Ulcer", "TE", "IR", "Реальный итог"},
+                    int(r->t.comparison.size()));
+    t->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    auto apply = [=] {
+        int i = 0;
+        for (const auto &s : r->t.comparison) {
+            RelativeRisk z;
+            try {
+                z = relative_risk(s.equity, r->t.comparison[1].equity, rate->value() * .01);
+            } catch (const std::invalid_argument &) {
+            }
+            const double nominal = s.metrics.total_return;
+            const double real =
+                (1 + nominal - std::max(0., nominal) * tax->value() * .01) / (1 + inflation->value() * .01) -
+                1;
+            row(t, i++,
+                {QString::fromStdString(s.name), pct(z.alpha), number(z.beta), pct(z.treynor),
+                 number(z.omega), pct(z.ulcer), pct(z.tracking_error), number(z.information), pct(real)});
+        }
+    };
+    for (auto *widget : {rate, tax, inflation})
+        QObject::connect(widget, &QDoubleSpinBox::valueChanged, t, apply);
+    apply();
+    note(l, "Ориентир — удержание той же бумаги. α и β оценены по избыточной доходности. Трейнор делит "
+            "среднюю избыточную доходность на β. "
+            "Omega делит сумму превышений ставки на сумму недоборов. Ulcer — среднеквадратичная просадка.");
+    note(l, "TE — выборочное отклонение разности доходностей. IR — средняя разность, делённая на TE. Метрики "
+            "за интервал свечи, без годового пересчёта. "
+            "Сбор и инфляция меняют только последний столбец и сбрасываются при уходе со страницы. Это "
+            "условная модель, не расчёт налогов.");
+}
 void render_page(QScrollArea *viewport, int index, Data d, Results r) {
     auto *page = new QWidget;
     auto *l = new QVBoxLayout(page);
@@ -759,6 +854,12 @@ void render_page(QScrollArea *viewport, int index, Data d, Results r) {
             break;
         case 13:
             screener(l, d);
+            break;
+        case 15:
+            template_page(l, d);
+            break;
+        case 16:
+            benchmark_page(l, r);
             break;
         case 14:
             review(l, d, r);

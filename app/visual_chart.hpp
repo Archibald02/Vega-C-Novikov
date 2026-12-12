@@ -4,6 +4,7 @@
 #include <QPixmap>
 #include <QPointF>
 #include <QWidget>
+class QVBoxLayout;
 namespace live {
 struct PlotLine {
     QString name;
@@ -25,6 +26,8 @@ class VisualChart : public QWidget {
     /** Candle index and signed fill price. Negative quantities are sales. */
     void set_trades(const QVector<QPointF> &trades);
     void full_screen();
+    /** Export the visible chart only, with no pointer hover or raw data attachment. */
+    bool export_chart(const QString &path);
     void set_cursor(double fraction);
     void reset_view();
     static QString interaction_help();
@@ -46,6 +49,22 @@ class VisualChart : public QWidget {
 
   private:
     void rebuild();
+    void draw_chart(QPainter &p);
+    void add_tools(QVBoxLayout *layout);
+    void refresh();
+    void draw_marks(QPainter &p);
+    void switch_candles(bool heikin);
+    QPointF anchor(QPointF position) const;
+    bool store_marks(const QString &path, bool load);
+    struct Mark {
+        int type;
+        QPointF a, b;
+    };
+    QVector<Mark> marks_, redone_;
+    QPointF origin_;
+    QVector<Candle> raw_;
+    int offset_ = 0, tool_ = 0;
+    bool logarithmic_ = false, profile_ = false, marking_ = false;
     double lower_ = 0, upper_ = 1, xmin_ = 0, xmax_ = 1, ymin_ = 0, ymax_ = 1;
     double full_min_ = 0, full_max_ = 1, cursor_ = -1, drag_x_ = 0;
     bool dragging_ = false;

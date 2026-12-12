@@ -100,6 +100,36 @@ TEST_CASE("Third-symbol gaps cannot shrink a selected pair or alter the hedge") 
     CHECK_FALSE(result.comparison.empty());
     CHECK_THROWS(trials({a}, {}, 1, 0, 0, nullptr, contracts));
 }
+TEST_CASE("Benchmark analytics agree with independent NumPy sample estimates") {
+    const Series a{100, 110, 99, 120, 105}, b{100, 108, 100, 110, 102};
+    const auto m = relative_risk(a, b, .001);
+    CHECK(m.beta == doctest::Approx(1.6723498911260972));
+    CHECK(m.alpha == doctest::Approx(.008572711905853939));
+    CHECK(m.treynor == doctest::Approx(.012425810615690213));
+    CHECK(m.omega == doctest::Approx(1.3661727406220798));
+    CHECK(m.ulcer == doctest::Approx(.0800390529679106));
+    CHECK(m.tracking_error == doctest::Approx(.07222383555998246));
+    CHECK(m.information == doctest::Approx(.18665084215091224));
+    CHECK(std::isnan(relative_risk(a, a).information));
+    CHECK(std::isnan(relative_risk(a, Series(5, 1.)).beta));
+    CHECK_THROWS(relative_risk(a, {1, 2}));
+    CHECK_THROWS(relative_risk(a, {1, 2, 0, 3, 4}));
+    CHECK_THROWS(relative_risk(a, b, -1));
+}
+TEST_CASE("Preset comparison reuses exactly the displayed strategy and respects cancellation") {
+    const auto b = history();
+    const auto scores = compare_templates(b, {});
+    REQUIRE(templates().size() == 35);
+    REQUIRE(scores.size() == 35);
+    for (std::size_t i = 0; i < scores.size(); ++i) {
+        quant::SimConfig config;
+        config.strategy = templates()[i].rules;
+        CHECK(scores[i].metrics.total_return == quant::backtest(b, config).metrics.total_return);
+    }
+    std::atomic<bool> cancel{true};
+    CHECK_THROWS(compare_templates(b, {}, &cancel));
+    CHECK(compare_templates(history(50), {}).size() < 35);
+}
 TEST_CASE("Known corporate events compensate dividend and split but reject late or duplicate data") {
     History b = {{100, 200, 100, 100, 100, 100}, {200, 300, 49, 49, 49, 49}, {300, 400, 50, 50, 50, 50}};
     Action event{200, 150, 2, 2};

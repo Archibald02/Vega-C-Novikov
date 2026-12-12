@@ -727,6 +727,7 @@ void MainWindow::update_comparison() {
             QStringLiteral("Секунды с подключения по временным меткам источника • до 500 точек на линию"));
 }
 void MainWindow::reset_local_data() {
+    if(dashboard_) delete dashboard_.data();
     feed_.stop();
     render_timer_.stop();
     chart_->set_series(nullptr, "", "", 0);

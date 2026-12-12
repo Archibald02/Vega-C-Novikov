@@ -1,5 +1,6 @@
 #include "research_panel.hpp"
 #include "catalog_dialog.hpp"
+#include "quant/studies.hpp"
 #include "quote_parser.hpp"
 #include "ui_helpers.hpp"
 #include <QCryptographicHash>
@@ -1125,6 +1126,40 @@ QWidget *ResearchPanel::strategy_page() {
     }
     layout->addLayout(presets);
     layout->addLayout(extra);
+    auto *library = new QHBoxLayout;
+    auto *templates = new QComboBox;
+    templates->setObjectName("ruleCatalogue");
+    templates->setAccessibleName("Библиотека правил");
+    for(const auto &item:quant::study::templates())
+        templates->addItem(QString::fromStdString(item.name));
+    auto *use = new QPushButton("Заменить правила шаблоном");
+    use->setToolTip("Заменит вход, выход и периоды. Параметры издержек и риска сохранятся.");
+    library->addWidget(templates,1);
+    library->addWidget(use);
+    layout->addLayout(library);
+    connect(use,&QPushButton::clicked,this,[this,templates]{
+        if(templates->currentIndex()<0)return;
+        const auto &strategy=quant::study::templates().at(templates->currentIndex()).rules;
+        auto apply=[](std::vector<RuleUi> &controls,const quant::RuleGroup &rules){
+            for(auto &r:controls) r.enabled->setChecked(false);
+            const auto &rule=rules.rules.front();
+            auto &first=controls.front();
+            first.enabled->setChecked(true);
+            first.lhs->setCurrentIndex(int(rule.lhs));
+            first.op->setCurrentIndex(int(rule.op));
+            first.rhs->setCurrentIndex(int(rule.rhs));
+            first.value->setValue(rule.value);
+        };
+        apply(entry_rules_,strategy.entry);
+        apply(exit_rules_,strategy.exit);
+        fast_->setValue(strategy.fast);
+        slow_->setValue(strategy.slow);
+        window_->setValue(strategy.indicator_window);
+        entry_all_->setChecked(true);
+        exit_all_->setChecked(true);
+        entry_expression_->setCurrentIndex(0);
+        exit_expression_->setCurrentIndex(0);
+    });
     fast_ = integer(10, 2, 100);
     slow_ = integer(30, 3, 200);
     auto *periods = new QFormLayout;

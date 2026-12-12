@@ -1,13 +1,13 @@
 #include "visual_chart.hpp"
 #include <QDateTime>
 #include <QDialog>
-#include <QShortcut>
-#include <QVBoxLayout>
-#include <QPushButton>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
+#include <QShortcut>
 #include <QTimeZone>
+#include <QVBoxLayout>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -33,6 +33,10 @@ void VisualChart::set_lines(const QVector<PlotLine> &lines, const QString &title
         if (line.points.size() > 500)
             line.points.resize(500);
     bars_.clear();
+    raw_.clear();
+    marks_.clear();
+    redone_.clear();
+    marking_ = false;
     trades_.clear();
     markers_.clear();
     title_ = title;
@@ -51,6 +55,11 @@ void VisualChart::set_candles(const QVector<Candle> &bars, const QString &title,
     histogram_ = false;
     trades_.clear();
     bars_ = bars.mid(0, 5000);
+    raw_.clear();
+    offset_ = 0;
+    marks_.clear();
+    redone_.clear();
+    marking_ = false;
     lines_.clear();
     title_ = title;
     subtitle_ = subtitle;
@@ -65,6 +74,10 @@ void VisualChart::clear(const QString &message) {
     for (auto *expanded : findChildren<QDialog *>("expandedChart"))
         expanded->reject();
     bars_.clear();
+    raw_.clear();
+    marks_.clear();
+    redone_.clear();
+    marking_ = false;
     lines_.clear();
     markers_.clear();
     trades_.clear();
@@ -95,13 +108,38 @@ void VisualChart::wheelEvent(QWheelEvent *event) {
         event->accept();
         return;
     }
+    const double fraction =
+        std::clamp((event->position().x() - price_area_.left()) / std::max(1., price_area_.width()), 0., 1.);
+    const int n = int(bars_.size());
+    const int old = std::min(view_, n);
     view_ = std::clamp(static_cast<int>(view_ * (event->angleDelta().y() > 0 ? 0.8 : 1.25)), 20, 500);
+    const int now = std::min(view_, n);
+    offset_ = std::clamp(offset_ + qRound((old - now) * (1. - fraction)), 0, n - now);
     hover_.clear();
     valid_ = false;
     update();
     event->accept();
 }
 void VisualChart::mouseMoveEvent(QMouseEvent *event) {
+    if (marking_) {
+        const auto point = anchor(event->position());
+        hover_ = QString("От %1 до %2  ·  %3 %  ·  %4 свечей")
+                     .arg(origin_.y(), 0, 'f', 3)
+                     .arg(point.y(), 0, 'f', 3)
+                     .arg((point.y() / origin_.y() - 1) * 100, 0, 'f', 2)
+                     .arg(qRound(std::abs(point.x() - origin_.x())));
+        update();
+        return;
+    }
+    if (dragging_ && !bars_.isEmpty() && shown_ > 0) {
+        const auto step = std::max(.01, price_area_.width() / shown_);
+        int shift = qRound((event->position().x() - drag_x_) / step);
+        if (shift) {
+            offset_ = std::clamp(offset_ + shift, 0, int(bars_.size()) - shown_);
+            drag_x_ += shift * step;
+            refresh();
+        }
+    }
     if (dragging_ && bars_.isEmpty() && !histogram_) {
         const double delta =
             (drag_x_ - event->position().x()) / std::max(1., price_area_.width()) * (upper_ - lower_);
@@ -132,7 +170,7 @@ void VisualChart::mouseMoveEvent(QMouseEvent *event) {
         update();
         return;
     }
-    if (!shown_)
+    if (!shown_ || begin_ + shown_ > bars_.size())
         return;
     const int i = std::clamp(static_cast<int>((event->position().x() - price_area_.left()) /
                                               price_area_.width() * shown_),
@@ -174,6 +212,9 @@ void VisualChart::set_range(double lo, double hi) {
     update();
 }
 void VisualChart::reset_view() {
+    offset_ = 0;
+    view_ = 100;
+    refresh();
     set_range(0, 1);
     emit range_changed(0, 1);
 }
@@ -212,6 +253,7 @@ void VisualChart::full_screen() {
     if (!bars_.isEmpty()) {
         chart->set_candles(bars_, title_, subtitle_);
         chart->view_ = view_;
+        chart->offset_ = offset_;
         chart->set_trades(trades_);
         connect(chart, &VisualChart::candle_selected, this, &VisualChart::candle_selected);
     } else {
@@ -220,6 +262,7 @@ void VisualChart::full_screen() {
         chart->set_range(lower_, upper_);
         chart->set_markers(markers_);
     }
+    chart->add_tools(layout);
     layout->addWidget(chart, 1);
     auto *back = new QPushButton(QStringLiteral("Вернуться  ·  Esc"));
     layout->addWidget(back);
@@ -235,6 +278,12 @@ void VisualChart::set_cursor(double fraction) {
 void VisualChart::mousePressEvent(QMouseEvent *e) {
     if (e->button() == Qt::LeftButton) {
         if (!bars_.isEmpty() && shown_ && price_area_.contains(e->position())) {
+            if (tool_ && valid_) {
+                origin_ = anchor(e->position());
+                marking_ = true;
+                e->accept();
+                return;
+            }
             const double t = (e->position().x() - price_area_.left()) / price_area_.width();
             emit candle_selected(begin_ + std::clamp(int(t * shown_), 0, shown_ - 1));
         }
@@ -245,6 +294,14 @@ void VisualChart::mousePressEvent(QMouseEvent *e) {
 }
 void VisualChart::mouseReleaseEvent(QMouseEvent *e) {
     dragging_ = false;
+    if (marking_ && e->button() == Qt::LeftButton) {
+        marking_ = false;
+        if (marks_.size() < 100 && !bars_.isEmpty() && shown_ > 0) {
+            marks_.append(Mark{tool_, origin_, anchor(e->position())});
+            redone_.clear();
+        }
+        refresh();
+    }
     e->accept();
 }
 void VisualChart::mouseDoubleClickEvent(QMouseEvent *e) {
@@ -257,12 +314,17 @@ void VisualChart::rebuild() {
     cache_.setDevicePixelRatio(devicePixelRatioF());
     cache_.fill(QColor("#101c2b"));
     QPainter p(&cache_);
+    draw_chart(p);
+}
+void VisualChart::draw_chart(QPainter &p) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QColor("#e7f0fa"));
     auto title_font = font();
     title_font.setBold(true);
     p.setFont(title_font);
-    p.drawText(QRect(16, 8, width() - 32, 24), Qt::AlignVCenter, title_);
+    p.drawText(QRect(16, 8, width() - 32, 24), Qt::AlignVCenter,
+               (raw_.isEmpty() ? QString{} : "Heikin-Ashi · ") +
+                   (logarithmic_ ? QString("Лог · ") : QString{}) + title_);
     p.setFont(font());
     p.setPen(QColor("#91a7be"));
     p.drawText(QRect(16, 34, width() - 32, 22), Qt::AlignVCenter, subtitle_);
@@ -284,8 +346,9 @@ void VisualChart::rebuild() {
     };
     if (candle_mode) {
         shown_ = std::min(view_, static_cast<int>(bars_.size()));
-        begin_ = static_cast<int>(bars_.size()) - shown_;
-        for (int i = begin_; i < bars_.size(); ++i) {
+        offset_ = std::clamp(offset_, 0, int(bars_.size()) - shown_);
+        begin_ = static_cast<int>(bars_.size()) - shown_ - offset_;
+        for (int i = begin_; i < begin_ + shown_; ++i) {
             bound(bars_[i].low);
             bound(bars_[i].high);
         }
@@ -324,15 +387,26 @@ void VisualChart::rebuild() {
     }
     if (!std::isfinite(lo) || !std::isfinite(hi))
         return;
+    if (logarithmic_ && candle_mode) {
+        if (lo <= 0)
+            return;
+        lo = std::log(lo);
+        hi = std::log(hi);
+    }
     const double pad = std::max((hi - lo) * 0.12, std::max(std::abs(lo) * 0.0001, 0.01));
     if (!histogram_)
         lo -= pad;
     hi += pad;
     ymin_ = lo;
     ymax_ = hi;
-    auto y = [&](double v) { return price_area_.bottom() - (v - lo) / (hi - lo) * price_area_.height(); };
+    auto y = [&](double v) {
+        return price_area_.bottom() -
+               ((logarithmic_ && candle_mode ? std::log(std::max(1e-100, v)) : v) - lo) / (hi - lo) *
+                   price_area_.height();
+    };
     for (int i = 0; i <= 4; ++i) {
-        const double v = lo + (hi - lo) * i / 4, yy = y(v);
+        const double tick = lo + (hi - lo) * i / 4;
+        const double v = logarithmic_ && candle_mode ? std::exp(tick) : tick, yy = y(v);
         p.setPen(QColor("#26384b"));
         p.drawLine(QPointF(price_area_.left(), yy), QPointF(price_area_.right(), yy));
         p.setPen(QColor("#91a7be"));
@@ -341,7 +415,7 @@ void VisualChart::rebuild() {
     if (candle_mode) {
         const double step = price_area_.width() / shown_, body = std::clamp(step * 0.65, 1.0, 14.0);
         double max_volume = 1;
-        for (int i = begin_; i < bars_.size(); ++i)
+        for (int i = begin_; i < begin_ + shown_; ++i)
             max_volume = std::max(max_volume, bars_[i].volume);
         const QRectF volume(price_area_.left(), price_area_.bottom() + 22, price_area_.width(),
                             std::max(20.0, height() - price_area_.bottom() - 58));
@@ -349,10 +423,27 @@ void VisualChart::rebuild() {
         p.drawText(QRectF(4, volume.top() - 5, 72, 20), Qt::AlignLeft, "Объём");
         p.save();
         p.setClipRect(price_area_.united(volume).adjusted(-2, -2, 2, 2));
+        if (profile_) {
+            constexpr int bins = 24;
+            double sums[bins]{};
+            double largest = 0;
+            for (int k = begin_; k < begin_ + shown_; ++k) {
+                int j = std::clamp(int((y(bars_[k].close) - price_area_.top()) * bins / price_area_.height()),
+                                   0, bins - 1);
+                largest = std::max(largest, sums[j] += bars_[k].volume);
+            }
+            for (int j = 0; largest > 0 && j < bins; ++j) {
+                auto width = price_area_.width() * .28 * sums[j] / largest;
+                auto h = price_area_.height() / bins;
+                p.fillRect(QRectF(price_area_.right() - width, price_area_.top() + j * h, width,
+                                  std::max(1., h - 1)),
+                           QColor(84, 158, 237, 75));
+            }
+        }
         QPainterPath sma;
         bool seeded = false;
         double sum = 0;
-        for (int i = 0; i < bars_.size(); ++i) {
+        for (int i = 0; i < begin_ + shown_; ++i) {
             sum += bars_[i].close;
             if (i >= 20)
                 sum -= bars_[i - 20].close;
@@ -384,17 +475,17 @@ void VisualChart::rebuild() {
         p.setPen(QPen(QColor("#efc571"), 1.7));
         p.setBrush(Qt::NoBrush);
         p.drawPath(sma);
+        draw_marks(p);
         for (const auto &fill : trades_) {
-            if (fill.x() < begin_ || fill.x() >= bars_.size())
+            if (fill.x() < begin_ || fill.x() >= begin_ + shown_)
                 continue;
             const double xx = price_area_.left() + (fill.x() - begin_ + .5) * step;
             const int direction = fill.y() > 0 ? 1 : -1;
-            const double yy = std::clamp(y(std::abs(fill.y())), price_area_.top() + 12,
-                                         price_area_.bottom() - 12);
+            const double yy =
+                std::clamp(y(std::abs(fill.y())), price_area_.top() + 12, price_area_.bottom() - 12);
             p.setPen(QColor("#101c2b"));
             p.setBrush(QColor(direction == 1 ? "#46f7bc" : "#ff9863"));
-            p.drawPolygon(QPolygonF{{xx, yy}, {xx - 6, yy + direction * 11},
-                                    {xx + 6, yy + direction * 11}});
+            p.drawPolygon(QPolygonF{{xx, yy}, {xx - 6, yy + direction * 11}, {xx + 6, yy + direction * 11}});
         }
         p.restore();
         p.setPen(QColor("#91a7be"));
@@ -403,7 +494,7 @@ void VisualChart::rebuild() {
                        .toTimeZone(QTimeZone("Europe/Moscow"))
                        .toString("dd.MM.yyyy HH:mm"));
         p.drawText(QRectF(price_area_.right() - 180, height() - 28, 180, 20), Qt::AlignRight,
-                   QDateTime::fromMSecsSinceEpoch(bars_.back().time_ms)
+                   QDateTime::fromMSecsSinceEpoch(bars_[begin_ + shown_ - 1].time_ms)
                        .toTimeZone(QTimeZone("Europe/Moscow"))
                        .toString("dd.MM.yyyy HH:mm"));
     } else {

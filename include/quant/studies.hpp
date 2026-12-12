@@ -8,6 +8,25 @@ using Matrix = std::vector<Series>;
 using History = std::vector<Bar>;
 using Universe = std::vector<History>;
 
+struct Template {
+    std::string name;
+    Strategy rules;
+};
+struct Score {
+    std::string name;
+    Metrics metrics;
+};
+/** Immutable templates shared by the visual editor and comparative backtests. */
+const std::vector<Template> &templates();
+/** Use the visible range and original execution model. No automatic selection. */
+std::vector<Score> compare_templates(const History &bars, const SimConfig &settings,
+                                     const std::atomic<bool> *cancel = nullptr);
+struct RelativeRisk {
+    double alpha = unavailable(), beta = unavailable(), treynor = unavailable(), omega = unavailable(),
+           ulcer = unavailable(), tracking_error = unavailable(), information = unavailable();
+};
+/** Matched strictly positive equity curves including initial capital. Rates are per bar. */
+RelativeRisk relative_risk(const Series &equity, const Series &benchmark, double risk_free = 0);
 struct Diagnostics {
     double jarque_bera = unavailable(), ljung_box = unavailable(), arch_lm = unavailable();
     int lags = 4;

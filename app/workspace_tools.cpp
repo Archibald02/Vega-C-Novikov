@@ -55,6 +55,13 @@ void MainWindow::apply_text_size(int pixels) {
           QSplitter::handle{background:#d6e4ec;}
         )";
     }
+    if (theme_ && theme_->currentIndex()==2)
+        style+=R"(
+        QWidget,QHeaderView::section,QTableView,QListView,QPushButton,QLineEdit,QComboBox,QAbstractSpinBox,QTabBar::tab{background:#000;color:#fff;alternate-background-color:#181818;selection-background-color:#ffea00;selection-color:black;}
+        QPushButton,QComboBox,QAbstractSpinBox,QLineEdit,QTabBar::tab{border:1px solid white;}
+        QWidget:focus,QPushButton:checked,QPushButton:hover,QTabBar::tab:selected{border:2px solid #ffea00;}
+        QLabel{color:white;background:transparent;}
+        )";
     setStyleSheet(style);
     if (table_)
         table_->verticalHeader()->setDefaultSectionSize(std::max(32, pixels + 20));
@@ -73,7 +80,7 @@ QWidget *MainWindow::workspace_preferences() {
                                           "подписи внутри графиков имеют отдельные размеры."));
     form->addRow(QStringLiteral("Основной текст"), text_size_);
     theme_ = new QComboBox;
-    theme_->addItems({QStringLiteral("Тёмная"), QStringLiteral("Светлая с контрастными графиками")});
+    theme_->addItems({QStringLiteral("Тёмная"), QStringLiteral("Светлая с контрастными графиками"), QStringLiteral("Высокая контрастность")});
     form->addRow(QStringLiteral("Тема рабочего места"), theme_);
     connect(theme_, &QComboBox::currentIndexChanged, this, [this] {
         apply_text_size(text_size_->value());
@@ -141,7 +148,7 @@ void MainWindow::load_workspace_preferences() {
     if (!test_mode_) {
         QSettings settings;
         const QSignalBlocker theme_blocker(theme_);
-        theme_->setCurrentIndex(std::clamp(settings.value("workspace/theme", 0).toInt(), 0, 1));
+        theme_->setCurrentIndex(std::clamp(settings.value("workspace/theme", 0).toInt(), 0, 2));
         pixels = std::clamp(settings.value("workspace/text_pixels", 13).toInt(), 13, 18);
         hidden = settings.value("workspace/hidden_columns", 0).toInt() & 0x7c;
     }

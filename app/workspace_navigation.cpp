@@ -128,6 +128,11 @@ QWidget *MainWindow::home_panel() {
     auto *note = ui::paragraph(QStringLiteral(
         "ДЕМО работает без интернета. Публичные данные MOEX доступны без аккаунта. Сделки в приложении виртуальные."));
     note->setObjectName("cardDescription");
+    auto *board=new QPushButton(QStringLiteral("Мои панели   ·   открыть в отдельном окне"));
+    board->setObjectName("dashboardButton");
+    board->setToolTip("Перемещайте таблицу, быстрые переходы и уведомления. Сохраняйте удобное расположение.");
+    connect(board,&QPushButton::clicked,this,&MainWindow::show_dashboard);
+    layout->addWidget(board);
     layout->addWidget(note);
     layout->addStretch();
     return page;

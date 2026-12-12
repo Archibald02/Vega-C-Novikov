@@ -82,6 +82,8 @@ class MainWindow : public QMainWindow {
     Row *selected_row();
     QString selected_symbol() const;
     QWidget *home_panel();
+    void show_dashboard();
+    QPointer<QMainWindow> dashboard_;
     void update_workspace();
     void show_function_search();
     void navigate_function(int index);

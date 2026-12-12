@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
             auto *dialog = panel.findChild<QDialog *>("studyStudio");
             if (!dialog || !dialog->property("studioReady").toBool()) return;
             auto *navigation = dialog->findChild<QListWidget *>("studioNav");
-            if (!navigation || navigation->count() < 15) { app.exit(1); return; }
+            if (!navigation || navigation->count() < 17) { app.exit(1); return; }
             if (page < navigation->count()) {
                 navigation->setCurrentRow(page);
                 const int option = args.indexOf("--studio-shots");
