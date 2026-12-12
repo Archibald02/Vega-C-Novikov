@@ -1,0 +1,20 @@
+// Regenerate with: dot -Tpng docs/architecture.dot -o docs/architecture.png
+digraph quant_price_live {
+    graph [rankdir=TB, bgcolor="#111b28", pad=0.24, nodesep=0.32, ranksep=0.55, dpi=115];
+    node [shape=box, style="rounded,filled", fontname="DejaVu Sans",
+          fontsize=12, fontcolor="#eef4fb", color="#4b6179", fillcolor="#1b2b3e", margin="0.17,0.11"];
+    edge [fontname="DejaVu Sans", fontsize=10, fontcolor="#c8d6e4",
+          color="#78a4b9", arrowsize=0.7];
+
+    source [label="MOEX ISS или автономное ДЕМО"];
+    data [label="Приём и проверка данных\nКотировки LAST и закрытые свечи"];
+    compute [label="Численное ядро C++17\nИндикаторы, статистика, симуляция"];
+    ui [label="Интерфейс Qt 6\nГрафики, результаты, виртуальный счёт", fillcolor="#163938", color="#63b6a4"];
+    export [label="Локальный экспорт\nПроект, снимок или отчёт"];
+    { rank=same; ui; export; }
+
+    source -> data [label="  снимки котировок или OHLCV"];
+    data -> compute [label="  цены или согласованные интервалы"];
+    compute -> ui [label="  показатели и события модели"];
+    ui -> export [label="  по команде"];
+}
