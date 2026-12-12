@@ -2,7 +2,7 @@
 
 Quant Price Live показывает котировки и свечи российских акций и проверяет торговые правила на истории. Численные расчёты написаны на C++17, интерфейс на Qt 6.
 
-[Windows ZIP с GUI 6.18.1](https://github.com/Archibald02/Vega-C-Novikov/actions/runs/49002357034/artifacts/16629210635) · [Маршрут защиты и комплект с консолью](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
+[Windows ZIP в описании PR №6](https://github.com/Archibald02/Vega-C-Novikov/pull/6) · [Маршрут защиты](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
 
 ## Опыт из терминала
 
@@ -29,7 +29,7 @@ Buy and hold | -9.4154205600 | 20.1357412971
 
 ## Запуск на Windows
 
-Для скачивания ZIP из GitHub Actions войдите в GitHub. Полностью распакуйте архив в отдельную папку и запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. Пакет рассчитан на Windows 10/11 x64.
+Скачайте `QuantPriceLive-6.18.1-Windows-x64.zip` по ссылке в описании PR №6. Для скачивания войдите в GitHub. Полностью распакуйте архив и запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. В этом же архиве лежат консольная программа и файлы DEMO. Пакет рассчитан на Windows 10/11 x64. [Архив для защиты](https://github.com/Archibald02/Vega-C-Novikov/pull/6)
 
 Кнопка «Начать с ДЕМО» открывает синтетические данные без сети. Для просмотра рыночных данных откройте «Котировки», выберите MOEX ISS и нажмите «Запустить котировки». Возраст ответа виден в «Котировках», происхождение и пропуски свечей в «Качестве». Поиск по разделам открывается сочетанием **Ctrl+K**. [Руководство пользователя](WORKBENCH_GUIDE_RU.md)
 
