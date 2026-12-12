@@ -957,8 +957,23 @@ void PaperEngine::finish() {
     }
     finished_ = true;
 }
+void PaperEngine::reserve_batch(std::size_t count) {
+    if (count > 5000)
+        throw std::length_error("Batch size limit");
+    result_.equity.reserve(count + 1);
+    result_.drawdowns.reserve(count + 1);
+    result_.times.reserve(count);
+    if (capture_trace_)
+        result_.trace.reserve(count);
+}
+SimResult PaperEngine::consume_batch() && {
+    finish();
+    return summarize(std::move(result_));
+}
 SimResult PaperEngine::result() const {
-    auto out = result_;
+    return summarize(result_);
+}
+SimResult PaperEngine::summarize(SimResult out) const {
     out.cash = cash_;
     out.units = units_;
     out.partial_remaining = partial_remaining_;
@@ -974,6 +989,7 @@ SimResult PaperEngine::result() const {
     if (gross_loss_ > 0)
         m.profit_factor = gross_profit_ / gross_loss_;
     std::vector<double> r;
+    r.reserve(out.times.size());
     for (std::size_t i = 1; i < out.equity.size(); ++i)
         if (out.equity[i - 1] > 0)
             r.push_back(out.equity[i] / out.equity[i - 1] - 1);
@@ -1010,14 +1026,14 @@ SimResult backtest(const std::vector<Bar> &bars, const SimConfig &config, std::s
     if (start >= bars.size())
         throw std::invalid_argument("Test start");
     PaperEngine engine(config, capture_trace);
+    engine.reserve_batch(bars.size() - start);
     for (std::size_t i = 0; i < start; ++i)
         engine.warmup(bars[i]);
     if (start)
         engine.arm_from_warmup();
     for (std::size_t i = start; i < bars.size(); ++i)
         engine.step(bars[i]);
-    engine.finish();
-    return engine.result();
+    return std::move(engine).consume_batch();
 }
 SimResult buy_hold(const std::vector<Bar> &bars, const SimConfig &config, std::size_t start,
                    BuyHoldModel model) {

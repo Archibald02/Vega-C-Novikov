@@ -66,7 +66,8 @@ struct Trials {
     std::vector<Scenario> comparison;
     Matrix grid;
     std::vector<int> fast, slow;
-    Series without_winners, regimes, portfolio, honest, hindsight;
+    SimResult base;
+    Series regimes, portfolio, honest, hindsight;
     std::vector<int> regime_counts;
     double first_loss_fee = unavailable();
     int excluded = 0;

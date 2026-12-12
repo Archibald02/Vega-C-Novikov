@@ -211,6 +211,10 @@ class PaperEngine {
 
   private:
     friend class study::TrialRunner;
+    friend SimResult backtest(const std::vector<Bar> &, const SimConfig &, std::size_t, bool);
+    void reserve_batch(std::size_t count);
+    SimResult summarize(SimResult out) const;
+    SimResult consume_batch() &&;
     void advance(const Bar &bar, const Features *cached);
     // Private research overlays. Projects and paper accounts always use the original defaults.
     int stages_ = 1, completed_stages_ = 0;

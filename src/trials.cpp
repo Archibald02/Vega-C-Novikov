@@ -23,6 +23,7 @@ class TrialRunner {
             cfg.strategy.indicator_window != strategy_.indicator_window)
             throw std::logic_error("Feature cache mismatch");
         PaperEngine engine(cfg, trace);
+        engine.reserve_batch(bars_.size());
         engine.stages_ = stages;
         engine.trailing_ = trail;
         engine.skip_entries_ = skip;
@@ -31,8 +32,7 @@ class TrialRunner {
                 throw std::runtime_error("Cancelled");
             engine.advance(bars_[i], &features_[i]);
         }
-        engine.finish();
-        return engine.result();
+        return std::move(engine).consume_batch();
     }
 };
 namespace {
@@ -115,7 +115,7 @@ Trials trials(const Universe &assets, SimConfig config, int stages, double trail
     out.excluded = int(skip.size());
     auto stress = runner.run(config, 1, 0, skip);
     add("Без лучших входов", stress);
-    out.without_winners = stress.equity;
+
     for (int bps = 0; bps <= 100; bps += 2) {
         auto scenario = config;
         scenario.commission_rate = bps / 10000.;
@@ -164,6 +164,7 @@ Trials trials(const Universe &assets, SimConfig config, int stages, double trail
         out.hindsight.push_back(out.hindsight.back() * (r > 0 ? 1 + r : 1));
         previous = r;
     }
+    out.base = std::move(base);
     return out;
 }
 } // namespace quant::study

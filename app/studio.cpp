@@ -27,7 +27,6 @@ struct Output {
     Forecast f;
     Markets m;
     Trials t;
-    quant::SimResult base;
     QString error;
     qint64 ms = 0;
 };
@@ -184,7 +183,7 @@ void calendar(QVBoxLayout *l, Data d, Results r) {
         if (months.empty())
             months.resize(12, quant::unavailable());
         auto &v = months[date.month() - 1];
-        const auto &eq = r->base.equity;
+        const auto &eq = r->t.base.equity;
         if (eq[j] <= 0)
             continue;
         const auto rel = eq[j + 1] / eq[j];
@@ -252,7 +251,7 @@ void trades(QVBoxLayout *l, Data d, Results r) {
         for (int i = 0; i < end; ++i) {
             auto &bar = d->assets[0][i];
             bars.push_back({bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume});
-            const auto &step = r->base.trace.at(i);
+            const auto &step = r->t.base.trace.at(i);
             for (int k = 0; k < step.fill_count; ++k) {
                 const auto &fill = step.fills[k];
                 if (fill.quantity)
@@ -267,7 +266,7 @@ void trades(QVBoxLayout *l, Data d, Results r) {
     QObject::connect(position, &QSlider::valueChanged, w, show);
     auto *detail = note(l, "");
     auto explain = [d, r, detail](int i) {
-        const auto &tr = r->base.trace.at(i);
+        const auto &tr = r->t.base.trace.at(i);
         QString desc = QString("%1   •   Вход %2   ·   Выход %3   ·   Позиция %4 → %5   ·   Капитал %6")
                            .arg(stamp(d->assets[0][i]), tr.entry_condition ? "да" : "нет",
                                 tr.exit_condition ? "да" : "нет")
@@ -286,7 +285,7 @@ void trades(QVBoxLayout *l, Data d, Results r) {
     };
     QObject::connect(w, &VisualChart::candle_selected, detail, explain);
     int last = int(b.size() - 1);
-    while (last > 0 && !r->base.trace[last].fill_count)
+    while (last > 0 && !r->t.base.trace[last].fill_count)
         --last;
     explain(last ? last : int(b.size() - 1));
     note(l, "Вход и выход показывают условия на закрытии. Маркеры указывают на виртуальные исполнения с "
@@ -648,7 +647,6 @@ Results compute(Data d, const std::shared_ptr<std::atomic<bool>> &cancel) {
             quant::validate_bars(a);
         if (cancel->load())
             return {};
-        r->base = quant::backtest(d->assets[0], d->config, 0, true);
         r->f = forecast(d->assets[0], d->bic, 42, cancel.get());
         if (d->assets.size() > 1) {
             const auto cost =
