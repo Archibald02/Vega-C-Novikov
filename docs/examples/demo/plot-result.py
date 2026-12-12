@@ -17,7 +17,7 @@ from matplotlib.ticker import FuncFormatter
 MOSCOW = ZoneInfo("Europe/Moscow")
 MONTHS = ("янв", "фев", "мар", "апр", "май", "июн",
           "июл", "авг", "сен", "окт", "ноя", "дек")
-DOCS = Path(__file__).resolve().parent
+DEMO = Path(__file__).resolve().parent
 
 
 def chart_timestamp(milliseconds):
@@ -29,7 +29,7 @@ def month_label(value, _position):
 
 
 def main():
-    snapshot = json.loads((DOCS / "defense" / "example.qps.json").read_text(encoding="utf-8"))
+    snapshot = json.loads((DEMO / "example.qps.json").read_text(encoding="utf-8"))
     holdout = snapshot["research"]["reference"]["holdout"]
     models = (
         (holdout["test"], "SMA 5/20", "#145c9e", "-"),
@@ -58,7 +58,7 @@ def main():
         axis.grid(axis="y", color="#dce4ec", linewidth=0.8)
         axis.set_axisbelow(True)
 
-    figure.savefig(DOCS / "holdout-result.png", dpi=150)
+    figure.savefig(DEMO.parents[1] / "media" / "holdout-result.png", dpi=150)
     plt.close(figure)
 
 

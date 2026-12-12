@@ -23,7 +23,8 @@ class ReleasePackageTest(unittest.TestCase):
             path = self.bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fixture")
-        (self.bundle / "quant_price_live.exe").write_bytes(b"MZ-fixture-only")
+        for executable in ("quant_price_live.exe", "quant_holdout.exe"):
+            (self.bundle / executable).write_bytes(b"MZ-fixture-only")
         (self.bundle / "VERSION.json").write_text(json.dumps({"version": "6.1.0", "commit": COMMIT, "platform": "Windows x64"}))
         self.hashes()
 
@@ -39,8 +40,14 @@ class ReleasePackageTest(unittest.TestCase):
         self.assertIn(result["sha256"], Path(result["checksum"]).read_text())
 
     def test_changed_payload_is_rejected(self):
-        (self.bundle / "WORKBENCH_GUIDE.html").write_bytes(b"changed")
+        (self.bundle / "docs/guides/WORKBENCH_GUIDE.html").write_bytes(b"changed")
         with self.assertRaises(ValueError): module.prepare_release(self.bundle, self.root / "out", COMMIT, "6.1.0")
+
+    def test_invalid_console_executable_is_rejected(self):
+        (self.bundle / "quant_holdout.exe").write_bytes(b"text in place of executable")
+        self.hashes()
+        with self.assertRaisesRegex(ValueError, "Invalid Windows executable: quant_holdout.exe"):
+            module.verify_bundle(self.bundle, COMMIT, "6.1.0")
 
     def test_wrong_commit_or_version_is_rejected(self):
         with self.assertRaises(ValueError): module.verify_bundle(self.bundle, "b" * 40, "6.1.0")
@@ -60,16 +67,18 @@ class ReleasePackageTest(unittest.TestCase):
         line = "0" * 64 + "  VERSION.json\n"
         with self.assertRaises(ValueError): module.checksums(line + line)
 
-    def test_defense_files_and_app_local_runtime_are_required(self):
-        for name in ("docs/defense/example.qpl.json", "docs/defense/example.qps.json",
-                     "docs/defense/report.html", "msvcp140.dll"):
+    def test_demo_files_and_app_local_runtime_are_required(self):
+        for name in ("docs/examples/demo/example.qpl.json", "docs/examples/demo/example.qps.json",
+                     "docs/examples/demo/example.sma", "docs/examples/demo/report.html",
+                     "docs/guides/START_HERE.html", "quant_holdout.exe", "msvcp140.dll"):
             with self.subTest(name=name):
                 path = self.bundle / name
+                original = path.read_bytes()
                 path.unlink()
                 self.hashes()
                 with self.assertRaisesRegex(ValueError, "Incomplete Windows bundle"):
                     module.verify_bundle(self.bundle, COMMIT, "6.1.0")
-                path.write_bytes(b"fixture")
+                path.write_bytes(original)
 
 
 if __name__ == "__main__":

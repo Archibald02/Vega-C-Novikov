@@ -63,4 +63,4 @@ sequenceDiagram
     end
 ```
 
-[Интерфейсы ядра](../include/quant) · [Ограничения модели](pipeline.md) · [Матрица требований](requirements.md)
+[Интерфейсы ядра](../../include/quant) · [Ограничения модели](pipeline.md) · [Матрица требований](requirements.md)

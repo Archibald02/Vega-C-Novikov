@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quant Price Live — запуск на Windows</title>
+<style>
+body { max-width: 780px; margin: 2rem auto; padding: 0 1.2rem; font: 17px/1.55 system-ui; color: #17293b; }
+pre { padding: .9rem; background: #edf2f7; overflow: auto; }
+a { color: #075b88; }
+</style>
+</head>
+<body>
+<h1>Запуск Quant Price Live на Windows</h1>
+<p>Распакуйте весь архив в отдельную папку. Запустите <code>quant_price_live.exe</code> или <code>START_QUANT_PRICE_LIVE.cmd</code> в корне распакованного архива. Для примера DEMO подключение к сети не требуется.</p>
+
+<h2>Пример в приложении</h2>
+<p>Выберите <strong>Исследование → Проект и отчёт → Открыть проект…</strong> и откройте <code>docs/examples/demo/example.qpl.json</code>. В разделе <strong>Устойчивость</strong> нажмите <strong>Открыть отложенные 20% истории</strong>. Программа покажет сравнение двух моделей на 91 синтетической свече.</p>
+<p>В разделе <strong>Проект и отчёт</strong> можно экспортировать PDF. Чтобы сверить сохранённый расчёт, там же нажмите <strong>Повторить проверки снимка…</strong> и выберите <code>docs/examples/demo/example.qps.json</code>. При успешной проверке появится сообщение «СОВПАЛО».</p>
+
+<h2>Пример в PowerShell</h2>
+<p>Откройте PowerShell в корне распакованного архива и выполните команду.</p>
+<pre><code>.\quant_holdout.exe docs/examples/demo/example.sma</code></pre>
+
+<p><a href="../examples/demo/report.html">Отчёт DEMO</a> · <a href="WORKBENCH_GUIDE.html">Руководство пользователя</a> · <a href="LAB_GUIDE.html">Руководство лаборатории</a></p>
+</body>
+</html>

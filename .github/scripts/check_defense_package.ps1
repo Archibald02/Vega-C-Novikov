@@ -15,7 +15,7 @@ Write-Output "Extracted $($manifest.version) at $($manifest.commit)"
 $exe = Join-Path $root 'quant_price_live.exe'
 $cli = Join-Path $root 'quant_holdout.exe'
 $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
-$example = Join-Path $root 'docs/defense'
+$example = Join-Path $root 'docs/examples/demo'
 $stdout = Join-Path $root 'defense-stdout.log'
 $stderr = Join-Path $root 'defense-stderr.log'
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"

@@ -1,4 +1,4 @@
-// Regenerate with: dot -Tpng docs/architecture.dot -o docs/architecture.png
+// Regenerate with: dot -Tpng docs/development/architecture.dot -o docs/media/architecture.png
 digraph quant_price_live {
     graph [rankdir=TB, bgcolor="#111b28", pad=0.24, nodesep=0.32, ranksep=0.55, dpi=115];
     node [shape=box, style="rounded,filled", fontname="DejaVu Sans",

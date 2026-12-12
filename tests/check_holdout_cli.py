@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-DEFAULT_DATA = Path(__file__).resolve().parents[1] / "docs" / "defense"
+DEFAULT_DATA = Path(__file__).resolve().parents[1] / "docs" / "examples" / "demo"
 FRACTION_TOLERANCE = 1e-9
 
 

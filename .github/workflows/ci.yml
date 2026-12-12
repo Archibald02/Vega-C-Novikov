@@ -92,7 +92,8 @@ jobs:
           Copy-Item (Join-Path $crt.FullName '*.dll') dist/
           # windeployqt includes qwindows, but the headless package test also needs offscreen.
           Copy-Item (Join-Path $env:QT_ROOT_DIR 'plugins/platforms/qoffscreen.dll') dist/platforms/
-          Copy-Item README.md,RELEASE_NOTES_RU.md,GUIDE_WINDOWS_RU.md,START_HERE.html,THIRD_PARTY.md,PRIVACY.md,VERIFICATION.md,LAB_GUIDE_RU.md,LAB_GUIDE.html,WORKBENCH_GUIDE_RU.md,WORKBENCH_GUIDE.html,START_QUANT_PRICE_LIVE.cmd,LICENSE dist/
+          Copy-Item README.md,LICENSE dist/
+          Copy-Item packaging/windows/START_QUANT_PRICE_LIVE.cmd dist/
           Copy-Item licenses dist/licenses -Recurse
           Copy-Item docs dist/docs -Recurse
           $version = (Get-Content build/app-version.txt -Raw -ErrorAction Stop).Trim()
@@ -124,7 +125,7 @@ jobs:
           if ($process.ExitCode -ne 0) { exit $process.ExitCode }
           }
           exit 0
-      - name: Verify defense workflow from the Windows ZIP offline
+      - name: Verify DEMO from the Windows ZIP offline
         if: runner.os == 'Windows'
         timeout-minutes: 4
         shell: pwsh
@@ -164,6 +165,7 @@ jobs:
         run: |
           mkdir -p build/docs
           doxygen Doxyfile
+          cmake -E copy_directory docs build/docs/html/docs
       - name: Upload documentation for review
         uses: actions/upload-artifact@v4
         with:

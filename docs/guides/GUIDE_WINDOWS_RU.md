@@ -1,7 +1,6 @@
-# Quant Price Live 6.5: запуск в Windows и сборка
+# Запуск на Windows и сборка
 
-**Версия 6.2:** полный маршрут работы и все 15 улучшений — [WORKBENCH_GUIDE_RU.md](WORKBENCH_GUIDE_RU.md), офлайн `WORKBENCH_GUIDE.html`. Распакуйте весь Windows-пакет и запустите `START_QUANT_PRICE_LIVE.cmd`. `VERSION.json` содержит commit, `SHA256SUMS.txt` — суммы файлов.
-
+Для работы с готовым ZIP откройте [инструкцию запуска](START_HERE.html). Версия и коммит указаны в `VERSION.json`, контрольные суммы файлов находятся в `SHA256SUMS.txt`.
 
 ## Лаборатория
 

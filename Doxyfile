@@ -1,10 +1,10 @@
 PROJECT_NAME = "Quant Price Live"
 PROJECT_BRIEF = "C++17 / Qt desktop monitor for Russian equities"
 OUTPUT_DIRECTORY = build/docs
-INPUT = README.md RELEASE_NOTES_RU.md PRIVACY.md VERIFICATION.md LAB_GUIDE_RU.md WORKBENCH_GUIDE_RU.md GUIDE_WINDOWS_RU.md include src app cli docs/theory.md docs/pipeline.md docs/research.md docs/defense.md docs/adr-cli.md docs/defense/REPORT_RU.md
+INPUT = README.md docs include src app cli
 RECURSIVE = YES
 FILE_PATTERNS = *.hpp *.cpp *.md
-IMAGE_PATH = docs
+IMAGE_PATH = docs/media
 USE_MDFILE_AS_MAINPAGE = README.md
 EXTRACT_ALL = YES
 GENERATE_HTML = YES
@@ -14,3 +14,4 @@ QUIET = YES
 WARN_IF_UNDOCUMENTED = NO
 WARN_AS_ERROR = YES
 HTML_OUTPUT = html
+HTML_EXTRA_FILES = LICENSE

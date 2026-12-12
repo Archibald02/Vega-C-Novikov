@@ -22,7 +22,7 @@ fi
 if ! gh release view "$TAG" --repo "$GH_REPO" --json isDraft,targetCommitish,assets > release-output/existing.json 2>/dev/null; then
     gh release create "$TAG" --repo "$GH_REPO" --draft --target "$GITHUB_SHA" \
         --title "Quant Price Live $VERSION — учебная исследовательская платформа" \
-        --notes-file RELEASE_NOTES_RU.md
+        --notes-file docs/releases/RELEASE_NOTES_RU.md
     gh release view "$TAG" --repo "$GH_REPO" --json isDraft,targetCommitish,assets > release-output/existing.json
 fi
 IS_DRAFT=$(python -c 'import json; print(str(json.load(open("release-output/existing.json"))["isDraft"]).lower())')
