@@ -14,7 +14,7 @@ if ($manifest.version -ne $version -or $manifest.commit -ne $env:GITHUB_SHA) {
 Write-Output "Extracted $($manifest.version) at $($manifest.commit)"
 $exe = Join-Path $root 'quant_price_live.exe'
 $cli = Join-Path $root 'quant_holdout.exe'
-$python = (Get-Command python -CommandType Application).Source
+$python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $example = Join-Path $root 'docs/defense'
 $stdout = Join-Path $root 'defense-stdout.log'
 $stderr = Join-Path $root 'defense-stderr.log'
