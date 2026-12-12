@@ -1,19 +1,45 @@
 # Quant Price Live
 
-**Учебное приложение на C++17 и Qt 6 для анализа российских акций и проверки торговых стратегий.**
+Quant Price Live показывает котировки и свечи российских акций и проверяет торговые правила на истории. Численные расчёты написаны на C++17, интерфейс на Qt 6.
 
-[↓ Скачать для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [История версий](https://github.com/Archibald02/Vega-C-Novikov/blob/main/CHANGELOG.md)
+[Windows ZIP в описании PR №6](https://github.com/Archibald02/Vega-C-Novikov/pull/6) · [Маршрут защиты](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
 
-## Базовая пользовательская документация
+## Опыт из терминала
 
-1. **Назначение.** Смотреть котировки и свечи Московской биржи, исследовать доходности и проверять торговые правила на истории или в виртуальном счёте.
-2. **Окружение.** Готовый пакет рассчитан на Windows 10/11 x64. Библиотеки входят в архив. Для живых данных публичного MOEX ISS достаточно интернета. Синтетическое ДЕМО работает автономно.
-3. **Сборка.** Для запуска готового ZIP компиляция не требуется. Для сборки из исходников нужны Git, CMake, компилятор C++17 и Qt 6. Условия и команды приведены в разделе [«Системные требования»](#system-requirements).
-4. **Запуск.** В разделе **Assets** скачайте Windows ZIP и полностью распакуйте его в отдельную папку. Запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. Нажмите **Начать с ДЕМО**. Для рынка откройте **Котировки**, выберите **MOEX ISS** и нажмите **Запустить котировки**.
-5. **Вывод результатов.** В **Исследование → Результат** доступны графики капитала и просадки, метрики, базовая стратегия и журнал исполнений. В **Проект и отчёт** можно выгрузить результат локально.
-6. **Обслуживание и диагностика.** Возраст данных виден в «Котировках», пропуски и происхождение свечей — в «Качестве». Статус загрузки и ошибки API показываются в интерфейсе. Поиск разделов открывается через **Ctrl+K**. [Руководство пользователя](WORKBENCH_GUIDE_RU.md)
+Из корня репозитория выполните команды ниже. Для этой сборки достаточно CMake 3.20+ и компилятора C++17.
+
+```bash
+cmake -S . -B build-cli -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=OFF -DBUILD_TESTING=OFF -DBUILD_BENCHMARKS=OFF
+cmake --build build-cli --config Release --target quant_holdout
+./build-cli/quant_holdout docs/defense/example.sma
+```
+
+Для генератора Visual Studio исполняемый файл находится в `build-cli/Release/quant_holdout.exe`. Без аргумента программа читает стандартный ввод. Ожидаемый результат на синтетических свечах DEMO:
+
+```text
+Dataset: DEMO
+Final period UTC: [2025-06-29T21:00:00Z, 2025-11-03T21:00:00Z)
+Candles: 91
+Model | Net return (%) | Max drawdown (%)
+SMA 5/20 | -6.6665351450 | 9.8949746597
+Buy and hold | -9.4154205600 | 20.1357412971
+```
+
+Сборка и запуск этого опыта работают без Qt, дисплея и сети. При ошибке входа программа пишет причину в stderr и завершается с ненулевым кодом. [Формат файла и критерии приёмки](docs/defense.md)
+
+## Запуск на Windows
+
+Скачайте `QuantPriceLive-6.18.1-Windows-x64.zip` по ссылке в описании PR №6. Для скачивания войдите в GitHub. Полностью распакуйте архив и запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. В этом же архиве лежат консольная программа и файлы DEMO. Пакет рассчитан на Windows 10/11 x64. [Архив для защиты](https://github.com/Archibald02/Vega-C-Novikov/pull/6)
+
+Кнопка «Начать с ДЕМО» открывает синтетические данные без сети. Для просмотра рыночных данных откройте «Котировки», выберите MOEX ISS и нажмите «Запустить котировки». Возраст ответа виден в «Котировках», происхождение и пропуски свечей в «Качестве». Поиск по разделам открывается сочетанием **Ctrl+K**. [Руководство пользователя](WORKBENCH_GUIDE_RU.md)
 
 ![Стартовый экран Quant Price Live с кнопкой «Начать с ДЕМО» и переходами к котировкам, исследованию, заданиям и портфелю](docs/preview-home.png)
+
+## Готовое исследование без сети
+
+В «Исследование → Проект и отчёт → Открыть проект…» выберите `docs/defense/example.qpl.json` из распакованного архива. В разделе «Устойчивость» нажмите «Открыть отложенные 20% истории». На экране появится сравнение SMA и покупки с удержанием. Приложение отмечает просмотр как повторный, поскольку выборку уже открывали для отчёта.
+
+В разделе «Проект и отчёт» экспортируйте PDF. Там же нажмите «Повторить проверки снимка…» и выберите `docs/defense/example.qps.json`. Сообщение «СОВПАЛО» подтверждает повтор расчёта по этому снимку. Краткий отчёт в браузере открывается из `docs/defense/report.html`. [Результаты эксперимента](docs/research.md)
 
 ## Основные возможности
 
@@ -30,7 +56,7 @@
 
 ## Функциональные требования
 
-Номера соответствуют перечню функций Quant Price Live. В последней колонке указано, где искать результат.
+Номера в таблицах соответствуют перечню функций проекта.
 
 ### Данные и количественный анализ
 
@@ -70,8 +96,8 @@
 | Область | Условия |
 | --- | --- |
 | Запуск готового пакета | Windows 10/11 x64. Qt и библиотеки Visual C++ входят в Windows ZIP. |
-| Сборка | Git, CMake 3.20+, компилятор C++17, Qt 6.5+ с Widgets, Network, WebSockets и Concurrent. CI использует Qt 6.8.3 и проверяет сборку на Windows и Linux. |
-| Подключение | Публичный MOEX ISS без ключа и регистрации. Данные могут поступать с задержкой. ДЕМО использует синтетические цены. |
+| Сборка | Git, CMake 3.20+, компилятор C++17. Для GUI нужен Qt 6.5+ с Widgets, Network, WebSockets и Concurrent. Для CTest нужен Python 3. CI использует Qt 6.8.3 и проверяет сборку на Windows и Linux. |
+| Подключение | Для рыночных данных нужен доступ к публичному MOEX ISS. Ключ и регистрация не требуются. Котировки могут поступать с задержкой. |
 | Отзывчивость и объём данных | Сетевой ввод и тяжёлые расчёты выполняются асинхронно. До 20 тикеров в таблице котировок и до 6 серий по 5000 свечей в исследовании. |
 | Приватность и безопасность | Виртуальное исполнение без реальных поручений. Токены не записываются, TLS проверяется. Экспорт исследований и локальная запись публичных свечей выполняются по явной команде. |
 
@@ -89,7 +115,9 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Архитектура
 
-![Путь данных Quant Price Live от MOEX или ДЕМО через проверку и численное ядро к интерфейсу и локальному экспорту](docs/architecture.png)
+![Консоль читает QPL-SMA-1, Qt читает рыночные и локальные данные. Оба приложения используют численное ядро C++17](docs/architecture.png)
+
+У консоли и Qt свои форматы ввода и вывода. Финальный расчёт выполняет одна функция `quant::final_holdout`. [Архитектурное решение](docs/adr-cli.md)
 
 | Модуль | Ответственность | Точки входа в код |
 | --- | --- | --- |
@@ -97,14 +125,13 @@ ctest --test-dir build -C Release --output-on-failure
 | Источники и транспорт | Раздельное получение снимков LAST и истории OHLCV, разбор ответов, тайм-ауты и отмена запросов. | [`market_feed.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_feed.cpp) · [`market_history.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_history.cpp) · [`json_http.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/json_http.cpp) |
 | Контроль качества и история | Проверка и согласование свечей, календарная сверка, ограниченный каталог в RAM и необязательный дисковый кэш. | [`history_manager.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_manager.cpp) · [`history_calendar.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_calendar.cpp) · [`history_disk_cache.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_disk_cache.cpp) |
 | Численное ядро | Расчёты C++17 без зависимости от Qt. Индикаторы, статистика, бэктест, устойчивость и портфель. | [`include/quant/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/include/quant) · [`src/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/src) |
+| Консоль | Читает свечи и параметры опыта из файла или stdin, выводит сравнение моделей в stdout. | [`cli/holdout.cpp`](cli/holdout.cpp) |
 | Исследование и виртуальный счёт | Передача настроек в движок, фоновые расчёты, графики, журнал решений и контроль риска. | [`research_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_panel.cpp) · [`research_workbench.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_workbench.cpp) · [`portfolio_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/portfolio_panel.cpp) |
 | Экспорт и повторение | Локальные проекты, отчёты и проверяемые снимки с параметрами и эталонными результатами. | [`research_snapshot.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_snapshot.cpp) · [`research_experiments.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_experiments.cpp) |
 
-### Взаимодействия и потоки данных
+### Поток данных
 
-- **Котировки.** Провайдер передаёт принятые обновления LAST в ограниченное окно истории. Интерфейс показывает цены, возраст ответа и потоковые показатели.
-- **Исследование.** Загрузчик передаёт закрытые OHLCV в рабочий набор. Отдельная вычислительная задача строит индикаторы и тестирует правила. Интерфейс получает результат и помечает его устаревшим при смене данных или настроек.
-- **Виртуальная торговля.** Движок принимает следующую закрытую свечу, обновляет капитал и позицию, возвращает решение и запись журнала. Выгрузка проекта, отчёта или снимка запускается пользователем.
+Котировки LAST попадают в скользящее окно. Закрытые свечи идут в рабочий набор исследования, из которого фоновая задача строит индикаторы и рассчитывает результаты стратегии. Виртуальный счёт принимает свечи по одной и обновляет деньги, позицию и журнал. [Ход расчёта](docs/pipeline.md)
 
 ### Расширяемость
 
@@ -116,7 +143,7 @@ ctest --test-dir build -C Release --output-on-failure
 | --- | --- |
 | [Руководство пользователя](WORKBENCH_GUIDE_RU.md) · [Настройка Windows](GUIDE_WINDOWS_RU.md) | Маршруты по интерфейсу, сценарии работы, установка и сборка. |
 | [Лаборатория](LAB_GUIDE_RU.md) · [Формулы](docs/theory.md) | Определения показателей, исполнение, риск и ограничения моделей. |
-| [Проверки и эталоны](VERIFICATION.md) · [GitHub Actions](https://github.com/Archibald02/Vega-C-Novikov/actions) | Численные тесты, сетевые сценарии, GUI, ASan/UBSan и измерения производительности. |
+| [Тесты и исследования](docs/research.md) · [Проверки и эталоны](VERIFICATION.md) · [GitHub Actions](https://github.com/Archibald02/Vega-C-Novikov/actions) | Финальная выборка, бенчмарки, численные тесты, сетевые сценарии и проверки интерфейса. |
 | [Справка по проекту](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/project-reference.md) · [Doxygen](https://archibald02.github.io/Vega-C-Novikov/) | Технические инструкции и документация к коду. |
 | [MOEX ISS](https://www.moex.com/a8531) · [Qt 6](https://doc.qt.io/qt-6/) | Официальная документация источника данных и платформы приложения. |
 
@@ -131,10 +158,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 Стратегия сократила просадку на этой траектории. Обе модели дали убыток.
 
-[Отчёт с гипотезой, издержками и результатами](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/defense/REPORT_RU.md) · [Как повторить расчёт и экспортировать PDF](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/project-reference.md#как-повторить-пример-без-сети)
-
-Для примера используйте [проверенный Windows-пакет 6.18.1 из GitHub Actions](https://github.com/Archibald02/Vega-C-Novikov/actions/runs/48999527826/artifacts/16628165794). Для скачивания артефакта нужен вход в GitHub.
+График показывает, как менялись капитал и просадка между началом и концом проверки. [График и условия эксперимента](docs/research.md)
 
 ## Автор и лицензия
 
-**Репозиторий проекта:** [Archibald02/Vega-C-Novikov](https://github.com/Archibald02/Vega-C-Novikov). [Лицензия](https://github.com/Archibald02/Vega-C-Novikov/blob/main/LICENSE) · [Сторонние компоненты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/THIRD_PARTY.md)
+[Репозиторий](https://github.com/Archibald02/Vega-C-Novikov) · [Выпуски](https://github.com/Archibald02/Vega-C-Novikov/releases) · [История версий](https://github.com/Archibald02/Vega-C-Novikov/blob/main/CHANGELOG.md) · [Лицензия](https://github.com/Archibald02/Vega-C-Novikov/blob/main/LICENSE) · [Сторонние компоненты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/THIRD_PARTY.md)

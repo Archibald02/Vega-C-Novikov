@@ -6,15 +6,21 @@ digraph quant_price_live {
     edge [fontname="DejaVu Sans", fontsize=10, fontcolor="#c8d6e4",
           color="#78a4b9", arrowsize=0.7];
 
-    source [label="MOEX ISS или автономное ДЕМО"];
-    data [label="Приём и проверка данных\nКотировки LAST и закрытые свечи"];
-    compute [label="Численное ядро C++17\nИндикаторы, статистика, симуляция"];
-    ui [label="Интерфейс Qt 6\nГрафики, результаты, виртуальный счёт", fillcolor="#163938", color="#63b6a4"];
-    export [label="Локальный экспорт\nПроект, снимок или отчёт"];
-    { rank=same; ui; export; }
+    source [label="MOEX ISS, ДЕМО или снимок .qps.json"];
+    input [label="Файл QPL-SMA-1 или stdin"];
+    gui [label="Qt 6\nЗагрузка, разбор и проверка"];
+    cli [label="quant_holdout\nРазбор свечей и параметров"];
+    compute [label="Общее ядро quant на C++17\nquant::final_holdout\nПодбор, исполнение, сравнение моделей", fillcolor="#163938", color="#63b6a4"];
+    export [label="Qt\nТаблица, график и локальный отчёт"];
+    terminal [label="Терминал\nПериод, свечи, доходность и просадка"];
+    { rank=same; source; input; }
+    { rank=same; gui; cli; }
+    { rank=same; export; terminal; }
 
-    source -> data [label="  снимки котировок или OHLCV"];
-    data -> compute [label="  цены или согласованные интервалы"];
-    compute -> ui [label="  показатели и события модели"];
-    ui -> export [label="  по команде"];
+    source -> gui;
+    input -> cli;
+    gui -> compute [label="  Bar и SimConfig"];
+    cli -> compute [label="  Bar и SimConfig"];
+    compute -> export;
+    compute -> terminal;
 }

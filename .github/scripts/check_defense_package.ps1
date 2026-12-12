@@ -13,6 +13,8 @@ if ($manifest.version -ne $version -or $manifest.commit -ne $env:GITHUB_SHA) {
 }
 Write-Output "Extracted $($manifest.version) at $($manifest.commit)"
 $exe = Join-Path $root 'quant_price_live.exe'
+$cli = Join-Path $root 'quant_holdout.exe'
+$python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $example = Join-Path $root 'docs/defense'
 $stdout = Join-Path $root 'defense-stdout.log'
 $stderr = Join-Path $root 'defense-stderr.log'
@@ -38,6 +40,13 @@ try {
     }
     Get-Content $stdout, $stderr -Encoding utf8
     if ($process.ExitCode -ne 0) { throw "Offline check failed with exit code $($process.ExitCode)" }
+    $cliRule = New-NetFirewallRule -DisplayName "QuantPriceLive console offline test $PID" -Program $cli -Direction Outbound -Action Block -Profile Any
+    try {
+        & $python tests/check_holdout_cli.py demo $cli $example
+        if ($LASTEXITCODE -ne 0) { throw 'Packaged console did not reproduce DEMO' }
+    } finally {
+        $cliRule | Remove-NetFirewallRule
+    }
 } finally {
     $rule | Remove-NetFirewallRule
 }
