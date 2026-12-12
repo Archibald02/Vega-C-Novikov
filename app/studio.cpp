@@ -1,0 +1,879 @@
+#include "quant/studies.hpp"
+#include "research_panel.hpp"
+#include <QDialog>
+#include <QElapsedTimer>
+#include <QHeaderView>
+#include <QScrollArea>
+#include <QSlider>
+#include <QSplitter>
+#include <QTimeZone>
+#include <QtConcurrent>
+#include <cmath>
+
+namespace live {
+namespace {
+using namespace quant::study;
+struct Request {
+    QString source;
+    QStringList names;
+    Universe assets;
+    quant::SimConfig config;
+    QMap<QDate, int> calendar;
+    bool bic = true;
+    int stages = 2, omit = 1, window = 20;
+    double trail = .03;
+};
+struct Output {
+    Forecast f;
+    Markets m;
+    Trials t;
+    quant::SimResult base;
+    QString error;
+    qint64 ms = 0;
+};
+using Data = std::shared_ptr<const Request>;
+using Results = std::shared_ptr<const Output>;
+const QStringList pages = {
+    "Обзор и качество", "Календарь",      "Сделки на свечах", "Сравнение", "Устойчивость",
+    "Прогноз цены",     "Волатильность",  "Сценарии риска",   "Пары",      "Портфель",
+    "Выплаты и сплиты", "Урок о будущем", "Словарь"};
+const QColor teal("#4be0ba"), amber("#fac476"), red("#ff8893"), blue("#80b9ff");
+QString number(double x, int digits = 3) {
+    return std::isfinite(x) ? QString::number(x, 'f', digits) : QStringLiteral("—");
+}
+QString pct(double x) {
+    return std::isfinite(x) ? number(x * 100, 2) + " %" : QStringLiteral("—");
+}
+QDate day(const quant::Bar &b) {
+    return QDateTime::fromMSecsSinceEpoch(b.time, QTimeZone::fromSecondsAheadOfUtc(b.utc_offset_seconds))
+        .date();
+}
+QString stamp(const quant::Bar &b) {
+    return QDateTime::fromMSecsSinceEpoch(b.time, QTimeZone::fromSecondsAheadOfUtc(b.utc_offset_seconds))
+        .toString("dd.MM.yyyy HH:mm");
+}
+QLabel *note(QVBoxLayout *l, const QString &text, bool heading = false) {
+    auto *w = new QLabel(text);
+    w->setWordWrap(true);
+    w->setTextFormat(Qt::PlainText);
+    w->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    if (heading)
+        w->setStyleSheet("font-weight:600;font-size:19px;color:#62deca;padding-top:6px");
+    l->addWidget(w);
+    return w;
+}
+QTableWidget *table(QVBoxLayout *l, QStringList headers, int n) {
+    auto *t = new QTableWidget(n, int(headers.size()));
+    t->setHorizontalHeaderLabels(headers);
+    t->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    t->horizontalHeader()->setMinimumSectionSize(76);
+    t->horizontalHeader()->setSectionsMovable(true);
+    t->verticalHeader()->setVisible(false);
+    t->verticalHeader()->setDefaultSectionSize(31);
+    t->setSelectionBehavior(QAbstractItemView::SelectRows);
+    t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    t->setMinimumHeight(52 + std::min(9, n) * 31);
+    t->setMaximumHeight(t->minimumHeight() + 12);
+    t->setAlternatingRowColors(true);
+    l->addWidget(t);
+    return t;
+}
+QTableWidgetItem *cell(QTableWidget *t, int row, int col, QString text, double heat = quant::unavailable()) {
+    auto *item = new QTableWidgetItem(text);
+    item->setToolTip(text);
+    item->setTextAlignment(Qt::AlignCenter);
+    if (std::isfinite(heat)) {
+        const double amount = std::min(1., std::abs(heat) * 10);
+        item->setBackground(heat < 0   ? QColor(77 + int(90 * amount), 43, 60)
+                            : heat > 0 ? QColor(18, 73 + int(60 * amount), 69)
+                                       : QColor("#2c4056"));
+        item->setForeground(Qt::white);
+    }
+    t->setItem(row, col, item);
+    return item;
+}
+void row(QTableWidget *t, int i, const QStringList &vals) {
+    int j = 0;
+    for (auto &v : vals)
+        cell(t, i, j++, v);
+}
+PlotLine curve(const QString &name, QColor color, const Series &y, int first = 1) {
+    PlotLine line{name, color, {}};
+    const int size = int(y.size()), n = std::min(500, size);
+    for (int j = 0; j < n; ++j) {
+        const int i = n < 2 ? 0 : j * (size - 1) / (n - 1);
+        line.points.append({double(first + i), y[i]});
+    }
+    return line;
+}
+VisualChart *chart(QVBoxLayout *l, const QString &title, const QString &description,
+                   QVector<PlotLine> curves) {
+    auto *w = new VisualChart;
+    w->setMinimumHeight(284);
+    w->set_lines(curves, title, description);
+    l->addWidget(w, 1);
+    return w;
+}
+void link(VisualChart *a, VisualChart *b) {
+    for (auto pair : {std::make_pair(a, b), std::make_pair(b, a)}) {
+        QObject::connect(pair.first, &VisualChart::cursor_changed, pair.second, &VisualChart::set_cursor);
+        QObject::connect(pair.first, &VisualChart::range_changed, pair.second, &VisualChart::set_range);
+    }
+}
+int absences(const History &b, const QMap<QDate, int> &calendar) {
+    QSet<QDate> observed;
+    for (const auto &bar : b)
+        observed.insert(day(bar));
+    int missing = 0;
+    for (auto it = calendar.cbegin(); it != calendar.cend(); ++it)
+        if (it.key() > day(b.front()) && it.key() < day(b.back()) && it.value() == 1 &&
+            !observed.contains(it.key()))
+            ++missing;
+    return missing;
+}
+void overview(QVBoxLayout *l, Data d, Results r) {
+    const auto &b = d->assets[0];
+    note(l, QString("Как изменилась цена  ·  %1 — %2").arg(stamp(b.front()), stamp(b.back())), true);
+    auto *t =
+        table(l, {"Тикер", "Свечей", "За 1", "За 5", "За 20", "Последняя свеча"}, int(d->assets.size()));
+    int i = 0;
+    for (const auto &a : d->assets) {
+        cell(t, i, 0, d->names[i]);
+        cell(t, i, 1, QString::number(a.size()));
+        int j = 2;
+        for (std::size_t k : {1, 5, 20}) {
+            const double ret =
+                a.size() > k ? a.back().close / a[a.size() - 1 - k].close - 1 : quant::unavailable();
+            cell(t, i, j++, pct(ret), ret);
+        }
+        cell(t, i++, 5, stamp(a.back()));
+    }
+    note(l, "Доходности по последним закрытым свечам каждого ряда. Проверьте крайние даты перед сравнением.");
+    Series gap;
+    int jumps = 0;
+    for (std::size_t k = 1; k < b.size(); ++k) {
+        gap.push_back(double(b[k].time - b[k - 1].end) / 3600000);
+        if (gap.back() > 0)
+            ++jumps;
+    }
+    auto *gaps =
+        chart(l, "Паузы между свечами, ч", "Выходные и межсессионные паузы также попадают на график.",
+              {curve("Часы", amber, gap, 2)});
+    Series prices;
+    for (std::size_t k = 1; k < b.size(); ++k)
+        prices.push_back(b[k].close);
+    auto *price_chart = chart(l, "Цена на тех же свечах", "Положение курсора и масштаб синхронизированы.",
+                              {curve("Цена", teal, prices, 2)});
+    link(gaps, price_chart);
+    note(l, QString("Пауз — %1. %2 Совпадающих интервалов доходности по всем рядам — %3.")
+                .arg(jumps)
+                .arg(d->calendar.isEmpty()
+                         ? "Календарь не сверялся. Для MOEX откройте «Качество данных»."
+                         : QString("Торговых дат без свечи — %1.").arg(absences(b, d->calendar)))
+                .arg(r->m.observations));
+    note(l, "Начните со «Сделок на свечах». Затем сравните результат с удержанием и проверьте влияние лучших "
+            "входов. Графики открываются на весь экран правой кнопкой мыши или клавишей F11.");
+}
+void calendar(QVBoxLayout *l, Data d, Results r) {
+    const auto &b = d->assets[0];
+    std::map<int, Series> years;
+    std::map<QDate, double> days;
+    for (std::size_t j = 0; j < b.size(); ++j) {
+        const auto date = day(b[j]);
+        auto &months = years[date.year()];
+        if (months.empty())
+            months.resize(12, quant::unavailable());
+        auto &v = months[date.month() - 1];
+        const auto &eq = r->base.equity;
+        if (eq[j] <= 0)
+            continue;
+        const auto rel = eq[j + 1] / eq[j];
+        v = (std::isfinite(v) ? 1 + v : 1) * rel - 1;
+        days[date] = (1 + days[date]) * rel - 1;
+    }
+    note(l, "Доходность стратегии по месяцам", true);
+    auto *t =
+        table(l, {"Год", "Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"},
+              int(years.size()));
+    t->horizontalHeader()->setMinimumSectionSize(65);
+    int j = 0;
+    for (auto &item : years) {
+        cell(t, j, 0, QString::number(item.first));
+        for (int k = 0; k < 12; ++k)
+            cell(t, j, k + 1, pct(item.second[k]), item.second[k]);
+        ++j;
+    }
+    auto *select = new QComboBox;
+    for (auto &kv : days) {
+        const auto month = kv.first.toString("yyyy-MM");
+        if (!select->count() || select->itemText(select->count() - 1) != month)
+            select->addItem(month);
+    }
+    select->setAccessibleName("Выбрать месяц");
+    l->addWidget(select);
+    auto *daily = table(l, {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"}, 6);
+    auto show = [days = std::move(days), daily, d](QString month) {
+        daily->clearContents();
+        auto first = QDate::fromString(month + "-01", Qt::ISODate);
+        for (int i = 0; i < first.daysInMonth(); ++i) {
+            const auto date = first.addDays(i);
+            auto found = days.find(date);
+            double x = found == days.end() ? quant::unavailable() : found->second;
+            auto label = pct(x);
+            if (found == days.end() && d->calendar.contains(date)) {
+                if (d->calendar.value(date) == 1)
+                    label = "нет свечи";
+                if (d->calendar.value(date) == 0)
+                    label = "закрыто";
+            }
+            cell(daily, (first.dayOfWeek() - 1 + i) / 7, date.dayOfWeek() - 1,
+                 QString::number(i + 1) + "   " + label, x);
+        }
+    };
+    QObject::connect(select, &QComboBox::currentTextChanged, daily, show);
+    select->setCurrentIndex(select->count() - 1);
+    show(select->currentText());
+    note(l, "Составная доходность капитала по дате начала свечи. Крайние месяцы могут быть неполными. "
+            "Прочерк означает отсутствие наблюдения.");
+}
+void trades(QVBoxLayout *l, Data d, Results r) {
+    const auto &b = d->assets[0];
+    auto *w = new VisualChart;
+    w->setMinimumHeight(320);
+    l->addWidget(w, 1);
+    auto *position = new QSlider(Qt::Horizontal);
+    position->setAccessibleName("Последняя видимая свеча");
+    position->setRange(std::min<int>(100, int(b.size())), int(b.size()));
+    position->setValue(int(b.size()));
+    l->addWidget(position);
+    auto show = [d, r, w](int end) {
+        QVector<Candle> bars;
+        QVector<QPointF> fills;
+        for (int i = 0; i < end; ++i) {
+            auto &bar = d->assets[0][i];
+            bars.push_back({bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume});
+            const auto &step = r->base.trace.at(i);
+            for (int k = 0; k < step.fill_count; ++k) {
+                const auto &fill = step.fills[k];
+                if (fill.quantity)
+                    fills.append({double(i), fill.quantity > 0 ? fill.price : -fill.price});
+            }
+        }
+        w->set_candles(bars, "Исполнения  ·  ▲ покупка     ▼ продажа",
+                       "Нажмите на свечу. Ползунок перемещает окно, колесо меняет масштаб.");
+        w->set_trades(fills);
+    };
+    show(position->value());
+    QObject::connect(position, &QSlider::valueChanged, w, show);
+    auto *detail = note(l, "");
+    auto explain = [d, r, detail](int i) {
+        const auto &tr = r->base.trace.at(i);
+        QString desc = QString("%1   •   Вход %2   ·   Выход %3   ·   Позиция %4 → %5   ·   Капитал %6")
+                           .arg(stamp(d->assets[0][i]), tr.entry_condition ? "да" : "нет",
+                                tr.exit_condition ? "да" : "нет")
+                           .arg(tr.units_before)
+                           .arg(tr.units_after)
+                           .arg(number(tr.equity, 2));
+        for (int k = 0; k < tr.fill_count; ++k) {
+            auto &f = tr.fills[k];
+            desc += QString("\n%1 шт. по %2   •   %3   •   комиссия %4")
+                        .arg(f.quantity)
+                        .arg(number(f.price), execution_reason(f.reason), number(f.fee, 2));
+        }
+        if (!tr.fill_count)
+            desc += "\nНа этой свече исполнения не было. " + execution_gate(tr.gate);
+        detail->setText(desc);
+    };
+    QObject::connect(w, &VisualChart::candle_selected, detail, explain);
+    int last = int(b.size() - 1);
+    while (last > 0 && !r->base.trace[last].fill_count)
+        --last;
+    explain(last ? last : int(b.size() - 1));
+    note(l, "Вход и выход показывают условия на закрытии. Маркеры указывают на виртуальные исполнения с "
+            "учётом издержек и задержки сигнала.");
+}
+void comparison(QVBoxLayout *l, Results r) {
+    auto &scenarios = r->t.comparison;
+    auto *t = table(l, {"Вариант", "Итог", "Просадка", "Исполнения", "Комиссия"}, int(scenarios.size()));
+    auto *buttons = new QHBoxLayout;
+    l->addLayout(buttons);
+    auto *w = new VisualChart;
+    l->addWidget(w, 1);
+    w->setMinimumHeight(300);
+    QVector<QCheckBox *> choices;
+    int j = 0;
+    for (auto &s : scenarios) {
+        auto name = QString::fromStdString(s.name);
+        auto &m = s.metrics;
+        row(t, j++,
+            {name, pct(m.total_return), pct(m.max_drawdown), QString::number(m.fills), number(m.fees, 2)});
+        auto *c = new QCheckBox(name);
+        buttons->addWidget(c);
+        c->setChecked(true);
+        choices.append(c);
+    }
+    auto refresh = [r, choices, w] {
+        const QColor colors[] = {teal, amber, blue, red};
+        QVector<PlotLine> lines;
+        for (int i = 0; i < choices.size(); ++i)
+            if (choices[i]->isChecked())
+                lines.append(curve(choices[i]->text(), colors[i], r->t.comparison[i].equity, 0));
+        if (lines.isEmpty())
+            w->clear("Выберите вариант сверху");
+        else
+            w->set_lines(lines, "Капитал", "Одинаковый начальный баланс. Варианты можно скрывать.");
+    };
+    for (auto *c : choices)
+        QObject::connect(c, &QCheckBox::toggled, w, refresh);
+    refresh();
+    note(l, "Ступени фиксируют часть остатка на следующем открытии. Стоп следует за максимумом предыдущих "
+            "закрытий. Исключение лучших входов использует известный итог только для ретроспективного "
+            "стресс-теста.");
+}
+void sensitivity(QVBoxLayout *l, Results r) {
+    auto &s = r->t;
+    note(l, "Чувствительность к периодам SMA", true);
+    QStringList h = {"Быстрая ↓"};
+    for (auto slow : s.slow)
+        h.append(QString::number(slow));
+    auto *t = table(l, h, int(s.fast.size()));
+    for (int i = 0; i < int(s.fast.size()); ++i) {
+        cell(t, i, 0, QString::number(s.fast[i]));
+        for (int j = 0; j < int(s.slow.size()); ++j)
+            cell(t, i, j + 1, pct(s.grid[i][j]), s.grid[i][j]);
+    }
+    note(l, "По горизонтали — медленная SMA. В каждой ячейке проверяется пересечение двух средних с вашими "
+            "издержками и защитой. Прочерк означает несовместимые окна или недостаток свечей.");
+    note(l, QString("Исходные правила   ·   Пропущено прибыльных входов — %1   ·   Первая комиссия с итогом "
+                    "≤ 0 на сетке 0…100 б.п. с шагом 2 — %2.")
+                .arg(s.excluded)
+                .arg(std::isfinite(s.first_loss_fee) ? number(s.first_loss_fee, 0) + " б.п." : "не найдена"));
+    auto *reg = table(l, {"Режим цены за 20 свечей", "Наблюдений", "Итог по режиму"}, 3);
+    for (int i = 0; i < 3; ++i) {
+        cell(reg, i, 0, QStringList{"Рост > 2 %", "Снижение > 2 %", "От −2 до +2 %"}[i]);
+        cell(reg, i, 1, QString::number(s.regime_counts[i]));
+        cell(reg, i, 2, pct(s.regimes[i]), s.regimes[i]);
+    }
+    note(l, "Режим определяется до начала свечи. Доходности стратегии внутри каждого режима перемножаются, "
+            "первые 21 свеча отведены на определение режима.");
+}
+void price(QVBoxLayout *l, Data d, Results r) {
+    const auto &f = r->f;
+    const auto &best = f.candidates.front();
+    note(l,
+         QString("ARIMA (%1, 1, %2)   ·   по %3   ·   следующий шаг %4")
+             .arg(best.p)
+             .arg(best.q)
+             .arg(d->bic ? "BIC" : "AIC", number(best.next, 2)),
+         true);
+    Series actual;
+    for (auto i = f.training; i < d->assets[0].size(); ++i)
+        actual.push_back(d->assets[0][i].close);
+    chart(l, "Проверка на последних 20 %",
+          "Параметры заморожены. Прогноз каждого шага использует уже известные закрытия.",
+          {curve("Цена", teal, actual, int(f.training + 1)),
+           curve("Прогноз", amber, best.predictions, int(f.training + 1))});
+    auto *t = table(l, {"p / q", "AIC", "BIC", "MAE", "RMSE", "MASE", "JB", "Q(4)", "ARCH(4)"}, 6);
+    int i = 0;
+    for (auto &c : f.candidates) {
+        auto &z = c.residuals;
+        row(t, i++,
+            {QString("%1 / %2").arg(c.p).arg(c.q), number(c.aic, 1), number(c.bic, 1), number(c.mae),
+             number(c.rmse), number(c.mase), number(z.jarque_bera), number(z.ljung_box), number(z.arch_lm)});
+    }
+    note(l, "Меньшие AIC/BIC предпочтительны на обучении. MAE и RMSE измеряются в единицах цены, MASE "
+            "сравнивает ошибку с масштабом изменений на обучении. Последние три столбца — статистики "
+            "остатков, без точных p-значений. Это учебный прогноз.");
+}
+void volatility(QVBoxLayout *l, Data d, Results r) {
+    QVector<PlotLine> lines;
+    auto *t = table(l, {"Модель", "ω", "α", "β", "γ", "log L", "Следующая σ"}, 3);
+    int i = 0;
+    for (auto &v : r->f.volatility) {
+        const auto name = QString::fromStdString(v.model);
+        if (!v.sigma.empty())
+            lines.append(curve(name, i == 0 ? teal : i == 1 ? blue : amber, v.sigma, 2));
+        row(t, i++,
+            {name, number(v.omega, 5), number(v.alpha), number(v.beta), number(v.gamma),
+             number(v.log_likelihood, 1), pct(v.next)});
+    }
+    chart(l, "Условная волатильность", "Стандартное отклонение за интервал свечи, в долях единицы.", lines);
+    note(l, "Параметры оценены на всём видимом периоде в процентных единицах. GARCH учитывает прошлые шоки, "
+            "EGARCH и GJR допускают разную реакцию на знак шока. Оценки внутри выборки не являются "
+            "независимой проверкой.");
+    const auto &f = r->f;
+    if (std::isfinite(f.cusum))
+        note(l, QString("Кандидат на смену среднего    •    %1    •    пик CUSUM %2. Это повод проверить "
+                        "период, не доказательство смены режима.")
+                    .arg(stamp(d->assets[0].at(f.change_point)), number(f.cusum)));
+}
+void risk(QVBoxLayout *l, Results r) {
+    const auto &f = r->f;
+    note(l,
+         QString("Потери за свечу     VaR 95 %   %1     ·     ES 95 %   %2").arg(pct(f.var95), pct(f.es95)),
+         true);
+    note(l, "VaR показывает границу худших 5 % наблюдений, ES — их среднюю потерю. Отрицательное значение "
+            "означает прирост.");
+    chart(l, "Монте-Карло  ·  ближайшие 30 свечей", "1 000 путей, фиксированное начальное число 42.",
+          {curve("5 %", red, f.p05), curve("Медиана", teal, f.median), curve("95 %", blue, f.p95)});
+    note(l, "Сценарии используют независимые нормальные логарифмические доходности с параметрами всей "
+            "выборки. Диапазон между линиями относится к каждому шагу отдельно. Скачки и зависимость "
+            "волатильности могут сделать реальные потери больше.");
+}
+void pairs_page(QVBoxLayout *l, Data d, Results r) {
+    auto &m = r->m;
+    if (m.observations < 3) {
+        note(l, "Загрузите хотя бы две акции с общими интервалами свечей.");
+        return;
+    }
+    note(l,
+         QString("%1  /  %2     ·     α %3 за свечу     β %4")
+             .arg(d->names[0], d->names[1], pct(m.alpha), number(m.beta)),
+         true);
+    note(l,
+         QString("Согласовано %1 доходностей по всем выбранным инструментам. База регрессии — %2. Для "
+                 "сравнения с IMOEX загрузите дневные свечи и нажмите кнопку сверки индекса в лаборатории.")
+             .arg(m.observations)
+             .arg(d->names[1]));
+    if (!m.rolling.empty())
+        chart(l, "Скользящая корреляция", QString("Окно — %1 пар доходностей.").arg(d->window),
+              {curve("Корреляция", teal, m.rolling, d->window)});
+    if (!std::isfinite(m.eg)) {
+        note(l, "Для теста связи нужно минимум 50 общих доходностей и ненулевой разброс остатков.");
+        return;
+    }
+    note(l, QString("Энгл — Грейндж   •   статистика %1, порог 5 % %2, коэффициент хеджирования %3. %4")
+                .arg(number(m.eg), number(m.critical), number(m.hedge),
+                     m.eg < m.critical ? "Нулевая гипотеза отсутствия коинтеграции отвергается."
+                                       : "Оснований отвергнуть отсутствие коинтеграции недостаточно."));
+    note(l, "Первые 60 % общих наблюдений задают регрессию логарифмов цен. Предполагаются ряды I(1). Для "
+            "остатков использован ADF без константы и дополнительных лагов. Выбор пары по итогам теста "
+            "вносит смещение.");
+    chart(l, "Отклонение спреда", "В стандартных отклонениях обучающего периода.",
+          {curve("Z", amber, m.spread)});
+    if (!m.pair_equity.empty()) {
+        chart(l, "Парный эксперимент  ·  после обучения",
+              QString("Начальный капитал 1. Изменений позиции — %1.").arg(m.pair_fills),
+              {curve("Капитал", teal, m.pair_equity)});
+        note(l,
+             "При |Z| ≥ 2 открываются противоположные позиции на следующем открытии. Выход при пересечении "
+             "нуля или на последнем закрытии. Включены пропорциональная комиссия, половина спреда и "
+             "проскальзывание. Дробные доли без платы за заём, лотов, маржи и фиксированной комиссии.");
+    } else
+        note(l, "При неположительном коэффициенте хеджирования двухсторонний эксперимент отключён.");
+}
+void portfolio(QVBoxLayout *l, Data d, Results r) {
+    const auto &m = r->m;
+    if (!r->t.portfolio.empty()) {
+        chart(l, "Ваши правила на корзине", "Общий баланс, входы и выходы на следующем общем открытии.",
+              {curve("Капитал", teal, r->t.portfolio, 0)});
+        note(l, "Перенесены выражения входа и выхода, периоды индикаторов, издержки и лимиты потерь. До 80 % "
+                "поровну. Пересмотр каждые 20 свечей. Одна акция в лоте, без округления цены, ступеней, "
+                "задержек и защитных стопов отдельного инструмента.");
+    }
+    if (m.frontier.empty()) {
+        note(l, "Нужны общие доходности минимум двух инструментов с ненулевой дисперсией.");
+        return;
+    }
+    note(l, "Портфели Марковица и равный вклад в риск", true);
+    QStringList labels = {"Модель", "Среднее", "Риск σ"};
+    labels.append(d->names);
+    auto *t = table(l, labels, int(m.frontier.size() + 1));
+    int i = 0;
+    auto add = [&](QString label, const Allocation &a) {
+        if (a.weights.empty()) {
+            cell(t, i, 0, "Нет сходимости");
+            return;
+        }
+        QStringList line = {label, pct(a.mean), pct(a.sigma)};
+        for (auto v : a.weights)
+            line.append(pct(v));
+        row(t, i++, line);
+    };
+    add("Мин. риск", m.frontier.front());
+    for (std::size_t j = 1; j < m.frontier.size(); ++j)
+        add(QString::number(j), m.frontier[j]);
+    add("Паритет", m.parity);
+    note(l, "Точки рассчитаны по выборочным средним и ковариациям на видимом периоде. Веса неотрицательны и "
+            "в сумме дают 100 %. Таблица описывает историю и не участвует в расчёте капитала выше.");
+}
+void actions(QVBoxLayout *l, Data d) {
+    note(l, "Модель полной доходности  ·  локальный сценарий", true);
+    note(l, "Выберите первую свечу после события. Укажите дивиденд на старую акцию и количество новых акций "
+            "взамен одной старой. Условие модели — событие известно к этому открытию.");
+    auto *control = new QHBoxLayout;
+    l->addLayout(control);
+    auto *at = new QComboBox;
+    for (std::size_t i = 1; i < d->assets[0].size(); ++i)
+        at->addItem(stamp(d->assets[0][i]));
+    at->setCurrentIndex(at->count() / 2);
+    auto *cash = new QDoubleSpinBox;
+    cash->setRange(0, 1e6);
+    cash->setPrefix("Выплата  ");
+    auto *split = new QDoubleSpinBox;
+    split->setDecimals(4);
+    split->setRange(.0001, 10000);
+    split->setValue(1);
+    split->setPrefix("Новых  ");
+    auto *go = new QPushButton("Применить");
+    control->addWidget(at);
+    control->addWidget(cash);
+    control->addWidget(split);
+    control->addWidget(go);
+    auto *w = new VisualChart;
+    w->setMinimumHeight(300);
+    l->addWidget(w, 1);
+    auto draw = [d, at, cash, split, w] {
+        auto &b = d->assets[0];
+        const auto t = b.at(at->currentIndex() + 1).time;
+        try {
+            auto model = total_return_index(b, {{t, t, cash->value(), split->value()}});
+            w->set_lines(
+                {curve("Без поправки", blue, total_return_index(b, {})), curve("С событием", teal, model)},
+                "Индекс с базой 100", "Реинвестирование выплаты при закрытии без учёта налога.");
+        } catch (const std::exception &) {
+            w->clear("Проверьте параметры события.");
+        }
+    };
+    QObject::connect(go, &QPushButton::clicked, w, draw);
+    draw();
+    note(l, "Условное событие не меняет исходные свечи или стратегию. Дата реестра сама по себе не "
+            "указывает, когда цена перестала включать дивиденд.");
+}
+void lesson(QVBoxLayout *l, Results r) {
+    note(l, "Как увидеть подглядывание в будущее", true);
+    note(l, "Обе линии построены на одном синтетическом ряду из 100 изменений. Попробуйте объяснить, почему "
+            "одна из линий ни разу не падает.");
+    auto *answer = new QCheckBox("Показать объяснение");
+    l->addWidget(answer);
+    chart(l, "ДЕМО  ·  одинаковый старт 100",
+          "Отдельный искусственный пример без комиссий и связи с вашим счётом.",
+          {curve("А", blue, r->t.honest, 0), curve("Б", amber, r->t.hindsight, 0)});
+    auto *why =
+        note(l, "А входит после положительного изменения. Б заранее видит знак будущего изменения и "
+                "пропускает каждый убыток. Такую кривую невозможно воспроизвести в момент принятия решения.");
+    why->hide();
+    QObject::connect(answer, &QCheckBox::toggled, why, &QWidget::setVisible);
+}
+void dictionary(QVBoxLayout *l) {
+    note(l, "Что означают результаты", true);
+    auto *query = new QLineEdit;
+    query->setPlaceholderText("Найти термин или формулу");
+    l->addWidget(query);
+    const QStringList items = {
+        "ARIMA  ·  в модели (p,1,q) прогнозируется изменение цены на основе p прошлых изменений и q ошибок.",
+        "AIC / BIC  ·  −2 log L + 2k или −2 log L + k ln n. Штраф за количество параметров k сдерживает "
+        "переобучение.",
+        "MAE / RMSE  ·  средняя абсолютная ошибка и корень из средней квадратичной ошибки. RMSE сильнее "
+        "реагирует на большие промахи.",
+        "MASE  ·  MAE на проверке, делённая на средний модуль изменения цены на обучении.",
+        "JB  ·  статистика Жарка — Бера проверяет нормальность остатков по асимметрии и эксцессу.",
+        "Q(4)  ·  тест Льюнга — Бокса проверяет отсутствие автокорреляции до четвёртого лага.",
+        "ARCH(4)  ·  nR² регрессии квадратов ошибок на их прошлые значения. Проверяется отсутствие "
+        "зависимости дисперсии.",
+        "GARCH  ·  hₜ = ω + α ε²ₜ₋₁ + β hₜ₋₁. h — условная дисперсия. В GJR у отрицательных шоков есть "
+        "дополнительный коэффициент γ.",
+        "CUSUM  ·  накопленная сумма отклонений от среднего, нормированная корнем из суммы квадратов "
+        "отклонений.",
+        "VaR / ES  ·  граница потерь и средняя потеря среди худших наблюдений. Максимальный убыток этими "
+        "оценками не ограничен.",
+        "α / β  ·  β = cov(r, b) / var(b). α = среднее r − β × среднее b. Оценка на интервал свечи, ставка "
+        "без риска принята равной нулю.",
+        "Паритет риска  ·  веса уравнивают вклады wᵢ(Σw)ᵢ. Марковиц минимизирует wᵀΣw при заданной средней "
+        "доходности.",
+        "Базисный пункт  ·  1 б.п. = 0,01 %. В экспериментах учитывается комиссия на каждое исполнение.",
+        "Прочерк  ·  недостаточно наблюдений, нулевая дисперсия или неопределённая величина."};
+    for (auto &text : items) {
+        auto *w = note(l, text);
+        QObject::connect(query, &QLineEdit::textChanged, w, [w](const QString &q) {
+            w->setVisible(w->text().contains(q.trimmed(), Qt::CaseInsensitive));
+        });
+    }
+}
+void render_page(QScrollArea *viewport, int index, Data d, Results r) {
+    auto *page = new QWidget;
+    auto *l = new QVBoxLayout(page);
+    l->setContentsMargins(16, 10, 16, 14);
+    l->setSpacing(12);
+    switch (index) {
+    case 0:
+        overview(l, d, r);
+        break;
+    case 1:
+        calendar(l, d, r);
+        break;
+    case 2:
+        trades(l, d, r);
+        break;
+    case 3:
+        comparison(l, r);
+        break;
+    case 4:
+        sensitivity(l, r);
+        break;
+    case 5:
+        price(l, d, r);
+        break;
+    case 6:
+        volatility(l, d, r);
+        break;
+    case 7:
+        risk(l, r);
+        break;
+    case 8:
+        pairs_page(l, d, r);
+        break;
+    case 9:
+        portfolio(l, d, r);
+        break;
+    case 10:
+        actions(l, d);
+        break;
+    case 11:
+        lesson(l, r);
+        break;
+    case 12:
+        dictionary(l);
+        break;
+    }
+    l->addStretch();
+    viewport->setWidget(page);
+}
+Results compute(Data d, const std::shared_ptr<std::atomic<bool>> &cancel) {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    auto r = std::make_shared<Output>();
+    try {
+        for (auto &a : d->assets)
+            quant::validate_bars(a);
+        if (cancel->load())
+            return {};
+        r->base = quant::backtest(d->assets[0], d->config, 0, true);
+        r->f = forecast(d->assets[0], d->bic, 42, cancel.get());
+        if (d->assets.size() > 1) {
+            const auto cost =
+                d->config.commission_rate + (d->config.spread_bps * .5 + d->config.slippage_bps) / 10000;
+            r->m = markets(d->assets, d->window, cost, cancel.get());
+        }
+        r->t = trials(d->assets, d->config, d->stages, d->trail, d->omit, cancel.get());
+        r->ms = elapsed.elapsed();
+    } catch (const std::exception &) {
+        r->error =
+            "Не удалось рассчитать этот набор. Проверьте хронологию, диапазоны цен и параметры правил.";
+    }
+    return r;
+}
+void studio(ResearchPanel *parent, Request request) {
+    if (parent->findChild<QDialog *>("studyStudio"))
+        return;
+    auto *dialog = new QDialog(parent);
+    dialog->setWindowTitle("Quant Price Live   /   Студия исследований");
+    dialog->setObjectName("studyStudio");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->resize(1190, 810);
+    dialog->setStyleSheet(R"(
+    QDialog#studyStudio,QDialog#studyStudio QWidget{background:#101c2b;color:#e3ebf5;font-size:14px}
+    QDialog#studyStudio QLabel{background:transparent}
+    QDialog#studyStudio QListWidget,QDialog#studyStudio QTableWidget,QDialog#studyStudio QScrollArea{border:1px solid #253d52;alternate-background-color:#17283b;border-radius:7px}
+    QDialog#studyStudio QListWidget::item{padding:10px 9px}
+    QDialog#studyStudio QListWidget::item:selected{background:#244858;color:#67f1db;border-left:3px solid #59e5c4}
+    QDialog#studyStudio QHeaderView::section,QDialog#studyStudio QLineEdit,QDialog#studyStudio QComboBox,QDialog#studyStudio QAbstractSpinBox,QDialog#studyStudio QPushButton{background:#1b3148;color:#eff6fb;padding:6px;border:1px solid #36516a;border-radius:5px}
+    QDialog#studyStudio QPushButton:hover{border-color:#62deca}
+    QDialog#studyStudio QPushButton#runStudy{background:#66e0c4;color:#0d2731;font-weight:600}
+    )");
+    auto *root = new QVBoxLayout(dialog);
+    root->setContentsMargins(18, 14, 18, 14);
+    root->setSpacing(10);
+    note(root,
+         QString("Студия    /    %1     •     %2 свечей")
+             .arg(request.names.join("   "))
+             .arg(request.assets[0].size()),
+         true);
+    note(root, request.source + "    ·    Только учебное моделирование. Реальных поручений нет.");
+    auto *form = new QHBoxLayout;
+    auto *controls = new QWidget;
+    controls->setLayout(form);
+    root->addWidget(controls);
+    form->setContentsMargins(0, 0, 0, 0);
+    auto *score = new QComboBox;
+    score->addItems({"BIC", "AIC"});
+    form->addWidget(score);
+    auto choice = [&](QString title, int value, int lo, int hi, QString suffix = QString{}) {
+        form->addWidget(new QLabel(title));
+        auto *spin = new QSpinBox;
+        spin->setRange(lo, hi);
+        spin->setValue(value);
+        spin->setSuffix(suffix);
+        spin->setAccessibleName(title);
+        form->addWidget(spin);
+        return spin;
+    };
+    auto *window = choice("Корреляция", 20, 3, 500);
+    auto *stages = choice("Ступеней", 2, 1, 4);
+    auto *trail = choice("Скользящий стоп", 3, 0, 50, " %");
+    auto *omit = choice("Убрать лучших", 1, 0, 10);
+    auto *run = new QPushButton("Применить");
+    run->setObjectName("runStudy");
+    form->addWidget(run);
+    auto *guided = new QPushButton("Маршрут для новичка");
+    guided->setCheckable(true);
+    auto *next = new QPushButton("Дальше  →");
+    next->hide();
+    auto *gate = new QCheckBox("Пропустить контроль торговых дней для этого эксперимента");
+    const bool gaps = absences(request.assets[0], request.calendar) > 0;
+    gate->setVisible(gaps);
+    root->addWidget(gate);
+    auto *split = new QSplitter(Qt::Horizontal);
+    root->addWidget(split, 1);
+    auto *menu = new QListWidget;
+    menu->setObjectName("studioNav");
+    menu->setAccessibleName("Разделы студии");
+    menu->addItems(pages);
+    menu->setMinimumWidth(178);
+    auto *viewport = new QScrollArea;
+    viewport->setWidgetResizable(true);
+    split->addWidget(menu);
+    split->addWidget(viewport);
+    split->setStretchFactor(1, 1);
+    split->setChildrenCollapsible(false);
+    split->setSizes({210, 940});
+    auto *footer = new QHBoxLayout;
+    root->addLayout(footer);
+    auto *status = new QLabel;
+    status->setWordWrap(true);
+    auto *close = new QPushButton("Закрыть   Esc");
+    footer->addWidget(status, 1);
+    footer->addWidget(guided);
+    footer->addWidget(next);
+    footer->addWidget(close);
+    QObject::connect(guided, &QPushButton::toggled, dialog, [=](bool on) {
+        next->setVisible(on);
+        controls->setVisible(!on);
+        guided->setText(on ? "Все разделы" : "Маршрут для новичка");
+        for (int i = 0; i < menu->count(); ++i)
+            menu->item(i)->setHidden(on && !QList<int>{0, 2, 3, 4, 11, 12}.contains(i));
+        menu->setCurrentRow(0);
+    });
+    QObject::connect(next, &QPushButton::clicked, dialog, [=] {
+        const QList<int> route{0, 2, 3, 4, 11, 12};
+        const auto i = route.indexOf(menu->currentRow());
+        if (i + 1 < route.size())
+            menu->setCurrentRow(route.at(i + 1));
+        else
+            guided->setChecked(false);
+    });
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    auto *watcher = new QFutureWatcher<Results>(dialog);
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    QObject::connect(dialog, &QDialog::finished, dialog, [cancel](int) { cancel->store(true); });
+    QObject::connect(dialog, &QObject::destroyed, [cancel] { cancel->store(true); });
+    auto current = std::make_shared<Request>(std::move(request));
+    auto data = std::make_shared<Data>();
+    auto result = std::make_shared<Results>();
+    QObject::connect(menu, &QListWidget::currentRowChanged, dialog, [=](int index) {
+        if (*result && !cancel->load())
+            render_page(viewport, index, *data, *result);
+    });
+    QObject::connect(watcher, &QFutureWatcher<Results>::finished, dialog, [=] {
+        if (cancel->load())
+            return;
+        guided->setEnabled(true);
+        controls->setEnabled(true);
+        gate->setEnabled(true);
+        close->setText("Закрыть   Esc");
+        const auto ready = watcher->result();
+        if (!ready || !ready->error.isEmpty()) {
+            status->setText(ready ? ready->error : "Отменено");
+            return;
+        }
+        *result = ready;
+        const auto &d = **data;
+        status->setText(QString("%1 мс   ·   %2   ·   окно %3   ·   ступеней %4   ·   стоп %5   ·   "
+                                "пропущено входов %6   ·   F11 на графике")
+                            .arg(ready->ms)
+                            .arg(d.bic ? "BIC" : "AIC")
+                            .arg(d.window)
+                            .arg(d.stages)
+                            .arg(pct(d.trail))
+                            .arg(ready->t.excluded));
+        menu->setEnabled(true);
+        if (menu->currentRow() < 0)
+            menu->setCurrentRow(0);
+        else
+            render_page(viewport, menu->currentRow(), *data, *result);
+        dialog->setProperty("studioReady", true);
+    });
+    QObject::connect(run, &QPushButton::clicked, dialog, [=] {
+        if (watcher->isRunning() || cancel->load())
+            return;
+        if (gaps && !gate->isChecked()) {
+            status->setText("В календаре есть торговые даты без свечей. Проверьте историю или явно разрешите "
+                            "расчёт с пропусками.");
+            return;
+        }
+        guided->setEnabled(false);
+        controls->setEnabled(false);
+        menu->setEnabled(false);
+        gate->setEnabled(false);
+        dialog->setProperty("studioReady", false);
+        close->setText("Отменить и закрыть");
+        status->setText("Считаем модели и повторные прогоны в фоне…");
+        delete viewport->takeWidget();
+        result->reset();
+        current->bic = score->currentIndex() == 0;
+        current->stages = stages->value();
+        current->window = window->value();
+        current->omit = omit->value();
+        current->trail = trail->value() * .01;
+        *data = std::make_shared<const Request>(*current);
+        watcher->setFuture(
+            QtConcurrent::run([snapshot = *data, cancel] { return compute(snapshot, cancel); }));
+    });
+    dialog->open();
+    run->click();
+}
+} // namespace
+void ResearchPanel::open_studio_demo() {
+    auto series = demo_data(false);
+    Request d;
+    d.source = "ДЕМО  ·  синтетические цены трёх акций, условные даты";
+    d.names = {"SBER", "GAZP", "LKOH"};
+    for (const auto &name : d.names)
+        d.assets.emplace_back(std::move(series.at(name)));
+    studio(this, std::move(d));
+}
+void ResearchPanel::open_studio() {
+    if (!result_current_ || !last_result_.snapshot || source_dirty_ || worker_->isRunning() || loading_) {
+        status_->setText(
+            "Сначала нажмите «Рассчитать» на выбранных данных. Для знакомства нажмите «ДЕМО студии».");
+        return;
+    }
+    const auto &snapshot = *last_result_.snapshot;
+    if (snapshot.bars.size() < 50) {
+        status_->setText("Для студии нужно хотя бы 50 доступных закрытых свечей.");
+        return;
+    }
+    Request d;
+    d.source = last_result_.source;
+    d.config = snapshot.config;
+    d.names.append(selected_->currentText());
+    d.assets.push_back(snapshot.bars);
+    if (!synthetic_ && !local_project_ && !calendar_loading_)
+        d.calendar = calendar_days_;
+    if (last_result_.has_holdout)
+        d.source += "   ·   Финальный участок уже открыт. Независимость утрачена.";
+    for (auto &kv : data_) {
+        if (d.assets.size() >= 6 || kv.first == d.names.front())
+            continue;
+        History bars;
+        for (auto &b : kv.second)
+            if (b.time >= snapshot.bars.front().time && b.end <= snapshot.bars.back().end)
+                bars.push_back(b);
+        if (bars.size() >= 3) {
+            d.names.append(kv.first);
+            d.assets.push_back(std::move(bars));
+        }
+    }
+    studio(this, std::move(d));
+}
+} // namespace live

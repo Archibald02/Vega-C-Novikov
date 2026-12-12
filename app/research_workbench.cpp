@@ -1,5 +1,7 @@
 #include "json_http.hpp"
 #include "quote_parser.hpp"
+#include "quant/studies.hpp"
+#include <QFileInfo>
 #include "research_panel.hpp"
 #include "ui_helpers.hpp"
 #include <QBuffer>
@@ -299,6 +301,9 @@ QWidget *ResearchPanel::workbench_page() {
         new QCheckBox(QStringLiteral("Включить котировки и архивный виртуальный счёт (локальные данные)"));
     l->addWidget(save_cash_);
     l->addWidget(save_account_);
+    backup_ = new QCheckBox(QStringLiteral(
+        "При перезаписи оставить предыдущий проект рядом в .bak.json, включая его данные и виртуальный счёт"));
+    l->addWidget(backup_);
     connect(save, &QPushButton::clicked, this, [this] {
         const auto p = QFileDialog::getSaveFileName(this, QStringLiteral("Локальный проект"), {},
                                                     "Quant project (*.qpl.json)");
@@ -827,6 +832,29 @@ bool ResearchPanel::save_project(const QString &path, bool include_account) {
     const auto bytes = QJsonDocument(project).toJson();
     if (bytes.size() > 8 * 1024 * 1024)
         return false;
+    if (backup_->isChecked() && QFileInfo::exists(path)) {
+        QFile previous(path);
+        if (QFileInfo(path).isSymLink() || !previous.open(QIODevice::ReadOnly) ||
+            previous.size() > 8 * 1024 * 1024)
+            return false;
+        const auto old = previous.read(8 * 1024 * 1024 + 1);
+        const auto root = QJsonDocument::fromJson(old).object();
+        if (old.size() != previous.size() || root.value("format") != "QuantPriceLive" ||
+            root.value("schema").toInt() != 1)
+            return false;
+        const auto backup_path = path + ".bak.json";
+        if (QFileInfo(backup_path).isSymLink())
+            return false;
+        if (QFileInfo::exists(backup_path)) {
+            QFile existing(backup_path);
+            if (!existing.open(QIODevice::ReadOnly) || existing.size() > 8 * 1024 * 1024 ||
+                QJsonDocument::fromJson(existing.read(8 * 1024 * 1024 + 1)).object().value("format") != "QuantPriceLive")
+                return false;
+        }
+        QSaveFile backup(backup_path);
+        if (!backup.open(QIODevice::WriteOnly) || backup.write(old) != old.size() || !backup.commit())
+            return false;
+    }
     QSaveFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
 }
@@ -1044,7 +1072,8 @@ void ResearchPanel::fetch_reference() {
     disconnect(&reference_loader_, nullptr, this, nullptr);
     connect(
         &reference_loader_, &MarketHistory::loaded, this,
-        [this, b](const QString &, int, const QVector<Candle> &reference, bool) {
+        [this, b, generation](const QString &, int, const QVector<Candle> &reference, bool) {
+            if (generation != study_generation_) return;
             QSet<QDate> observed, own;
             for (const auto &c : reference)
                 observed.insert(
@@ -1067,6 +1096,31 @@ void ResearchPanel::fetch_reference() {
                                "Остальные даты имеют неизвестный статус, а не автоматически «выходной».")
                     .arg(observed.size())
                     .arg(missing));
+            if (period_->currentIndex() == 2 || reference.isEmpty()) return;
+            quant::study::History index;
+            for (const auto &bar : reference) {
+                const auto start = QDateTime::fromMSecsSinceEpoch(bar.time_ms, QTimeZone("Europe/Moscow"));
+                const auto end = start.addDays(1).toMSecsSinceEpoch();
+                if (end <= b.back().end)
+                    index.push_back({bar.time_ms, end, bar.open, bar.high, bar.low, bar.close,
+                                     bar.volume, start.offsetFromUtc()});
+            }
+            if (index.size() < 4) return;
+            auto *job = new QFutureWatcher<QString>(this);
+            connect(job, &QFutureWatcher<QString>::finished, this, [this, job, generation] {
+                if (study_generation_ == generation)
+                    reference_status_->setText(reference_status_->text() + job->result());
+                job->deleteLater();
+            });
+            job->setFuture(QtConcurrent::run([b, index] {
+                try {
+                    const auto m = quant::study::markets({b, index}, 20, 0);
+                    if (std::isfinite(m.beta))
+                        return QStringLiteral("\nIMOEX  •  %1 общих доходностей  •  α %2 % за день  •  β %3  •  ставка 0")
+                            .arg(m.observations).arg(m.alpha * 100, 0, 'f', 4).arg(m.beta, 0, 'f', 3);
+                } catch (const std::exception &) {}
+                return QStringLiteral("\nНедостаточно согласованных данных для регрессии с IMOEX.");
+            }));
         });
     connect(&reference_loader_, &MarketHistory::failed, this, [this](const QString &e) {
         reference_status_->setText(reference_status_->text() + "\nIMOEX: " + e);

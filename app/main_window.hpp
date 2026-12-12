@@ -93,7 +93,8 @@ class MainWindow : public QMainWindow {
     QString base_style_;
     QPointer<FunctionSearch> function_search_;
     QSpinBox *text_size_ = nullptr;
-    QComboBox *column_preset_ = nullptr;
+    QComboBox *column_preset_ = nullptr, *theme_ = nullptr;
+    QStringList favorites_;
     QVector<QCheckBox *> column_choices_;
     QWidget *quote_controls_, *quote_metrics_, *stream_footer_;
     QLabel *workspace_context_;

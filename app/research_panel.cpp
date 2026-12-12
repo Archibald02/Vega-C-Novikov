@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEventLoop>
+#include <QDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -261,11 +262,19 @@ ResearchPanel::ResearchPanel(QWidget *parent, const QUrl &history_base)
     });
     cancel_button_ = new QPushButton(QStringLiteral("Отменить"));
     auto *cancel = cancel_button_;
+    auto *studio = new QPushButton(QStringLiteral("Студия"));
+    studio->setToolTip(QStringLiteral("Прогноз, риски, портфель и сделки на рассчитанной истории"));
+    auto *sample = new QPushButton(QStringLiteral("ДЕМО студии"));
+    sample->setToolTip(QStringLiteral("Открыть отдельный учебный пример. Текущие настройки сохранятся."));
+    heading->addWidget(studio);
+    heading->addWidget(sample);
+    connect(studio, &QPushButton::clicked, this, &ResearchPanel::open_studio);
+    connect(sample, &QPushButton::clicked, this, &ResearchPanel::open_studio_demo);
     heading->addWidget(calculate_);
     heading->addWidget(cancel);
     layout->addLayout(heading);
     dataset_context_ = text(QStringLiteral("Данные ещё не выбраны"));
-    dataset_context_->setStyleSheet("background:#132b3d;padding:9px;border-radius:5px;");
+    dataset_context_->setStyleSheet("background:#132b3d;color:#e7f0fa;padding:9px;border-radius:5px;");
     layout->addWidget(dataset_context_);
     status_ = text(QStringLiteral("Начните с ДЕМО или загрузите закрытые свечи MOEX. Подключение потока "
                                   "котировок для этого не требуется."));
@@ -632,10 +641,10 @@ ResearchPanel::ResearchPanel(QWidget *parent, const QUrl &history_base)
     for (auto *w : findChildren<QDoubleSpinBox *>())
         connect(w, &QDoubleSpinBox::valueChanged, this, dirty);
     for (auto *w : findChildren<QCheckBox *>())
-        if (w != expert_ && w != save_cash_ && w != save_account_ && w != disk_enabled_)
+        if (w != expert_ && w != save_cash_ && w != backup_ && w != save_account_ && w != disk_enabled_)
             connect(w, &QCheckBox::toggled, this, dirty);
     for (auto *w : findChildren<QComboBox *>())
-        if (w != selected_ && w != period_ && w != distribution_mode_ && w != history_sets_)
+        if (w != selected_ && w != period_ && w != distribution_mode_ && w != history_sets_ && w->objectName() != "paperSpeed")
             connect(w, &QComboBox::currentIndexChanged, this, dirty);
     auto source_changed = [this, dirty] {
         cancel_calendar();
@@ -727,6 +736,8 @@ void ResearchPanel::cancel_work() {
     update_journey();
 }
 void ResearchPanel::clear_private_state() {
+    for (auto *dialog : findChildren<QDialog *>("studyStudio"))
+        dialog->reject();
     cancel_work();
     history_queue_results_.clear();
     update_history_queue();
@@ -744,6 +755,7 @@ void ResearchPanel::clear_private_state() {
     reference_status_->clear();
     holdout_status_->clear();
     preflight_->clear();
+    backup_->setChecked(false);
     save_account_->setChecked(false);
     save_cash_->setChecked(false);
     paper_.reset();
@@ -1007,13 +1019,29 @@ QWidget *ResearchPanel::rules_box(const QString &title, std::vector<RuleUi> &con
     auto *preview = text(QString());
     preview->setObjectName(entry ? "entryFormulaPreview" : "exitFormulaPreview");
     layout->insertWidget(2, preview);
+    auto *blocks = new QLabel;
+    blocks->setTextFormat(Qt::PlainText);
+    blocks->setWordWrap(true);
+    blocks->setStyleSheet("background:#1a3444;color:#88edda;border-radius:6px;padding:9px;");
+    layout->insertWidget(3, blocks);
     auto *syntax_help = text(
         QStringLiteral("В формуле И выполняется раньше ИЛИ. Скобки меняют порядок; до 3 уровней. Выключенные "
                        "строки и пустые подгруппы исключаются; если выключено всё, сигнала нет. Пример 1 И "
                        "(2 ИЛИ 3): перед 2 выберите И и (, перед 3 — ИЛИ и ), строку 4 выключите."));
     layout->addWidget(syntax_help);
     auto *fields = &controls;
-    const auto refresh = [this, fields, all, expression_mode, preview, syntax_rows, syntax_help] {
+    const auto refresh = [this, fields, all, expression_mode, preview, blocks, syntax_rows, syntax_help, entry] {
+        QStringList active;
+        int i = 0;
+        for (const auto &r : *fields) {
+            ++i;
+            if (!r.enabled->isChecked()) continue;
+            auto rhs = r.rhs->currentIndex() ? r.rhs->currentText() : r.value->text();
+            active << QString("[%1]  %2 %3 %4").arg(i).arg(r.lhs->currentText(), r.op->currentText(), rhs);
+        }
+        blocks->setVisible(!active.isEmpty());
+        blocks->setText(active.join("       ") + (entry ? "    →    Заявка на виртуальный вход"
+                                                        : "    →    Заявка на виртуальный выход"));
         const bool custom = expression_mode->currentIndex() == 1;
         all->setVisible(!custom);
         syntax_help->setVisible(custom);
@@ -1035,7 +1063,8 @@ QWidget *ResearchPanel::rules_box(const QString &title, std::vector<RuleUi> &con
     connect(all, &QCheckBox::toggled, this, [refresh] { refresh(); });
     for (const auto &r : controls) {
         connect(r.enabled, &QCheckBox::toggled, this, [refresh] { refresh(); });
-        for (auto *field : {r.join, r.open, r.close})
+        connect(r.value, &QDoubleSpinBox::valueChanged, this, [refresh] { refresh(); });
+        for (auto *field : {r.join, r.open, r.close, r.lhs, r.op, r.rhs})
             connect(field, &QComboBox::currentIndexChanged, this, [refresh] { refresh(); });
     }
     refresh();
@@ -1049,11 +1078,14 @@ QWidget *ResearchPanel::strategy_page() {
         "выхода работает так же. Продажи без покрытия и реальные заявки отсутствуют.")));
     auto *presets = new QHBoxLayout;
     presets->addWidget(text(QStringLiteral("Готовое правило:")));
-    for (int preset = 0; preset < 3; ++preset) {
+    auto *extra = new QHBoxLayout;
+    for (int preset = 0; preset < 6; ++preset) {
         const QStringList names{QStringLiteral("Пересечение средних"),
-                                QStringLiteral("RSI: ниже 30 / выше 70"), QStringLiteral("Цена и EMA")};
+                                QStringLiteral("RSI: ниже 30 / выше 70"), QStringLiteral("Цена и EMA"),
+                                QStringLiteral("MACD и сигнал"), QStringLiteral("Возврат к средней"),
+                                QStringLiteral("Полосы Боллинджера")};
         auto *button = new QPushButton(names[preset]);
-        presets->addWidget(button);
+        (preset < 3 ? presets : extra)->addWidget(button);
         connect(button, &QPushButton::clicked, this, [this, preset] {
             for (auto *group : {&entry_rules_, &exit_rules_})
                 for (std::size_t i = 0; i < group->size(); ++i)
@@ -1072,9 +1104,18 @@ QWidget *ResearchPanel::strategy_page() {
             } else if (preset == 1) {
                 set(entry_rules_[0], 5, 1, 0, 30);
                 set(exit_rules_[0], 5, 0, 0, 70);
-            } else {
+            } else if (preset == 2) {
                 set(entry_rules_[0], 1, 2, 4, 0);
                 set(exit_rules_[0], 1, 3, 4, 0);
+            } else if (preset == 3) {
+                set(entry_rules_[0], 6, 2, 7, 0);
+                set(exit_rules_[0], 6, 3, 7, 0);
+            } else if (preset == 4) {
+                set(entry_rules_[0], 12, 1, 0, -2);
+                set(exit_rules_[0], 12, 0, 0, 0);
+            } else {
+                set(entry_rules_[0], 1, 3, 9, 0);
+                set(exit_rules_[0], 1, 2, 8, 0);
             }
             entry_all_->setChecked(true);
             exit_all_->setChecked(true);
@@ -1083,6 +1124,7 @@ QWidget *ResearchPanel::strategy_page() {
         });
     }
     layout->addLayout(presets);
+    layout->addLayout(extra);
     fast_ = integer(10, 2, 100);
     slow_ = integer(30, 3, 200);
     auto *periods = new QFormLayout;
@@ -1224,7 +1266,7 @@ QWidget *ResearchPanel::report_page() {
     auto *summary = new QHBoxLayout;
     auto card = [summary](const QString &title) {
         auto *box = new QFrame;
-        box->setStyleSheet("QFrame{background:#132b3d;border-radius:6px;}");
+        box->setStyleSheet("QFrame{background:#132b3d;color:#e7f0fa;border-radius:6px;}");
         auto *l = new QVBoxLayout(box);
         l->addWidget(text(title));
         auto *value = text(QStringLiteral("—"));
@@ -1308,11 +1350,19 @@ QWidget *ResearchPanel::paper_page() {
     paper_step_ = step;
     play->setCheckable(true);
     auto *kill = new QPushButton(QStringLiteral("АВАРИЙНЫЙ СТОП"));
-    kill->setStyleSheet("background:#703645;");
+    kill->setStyleSheet("background:#703645;color:white;");
     kill->setToolTip(QStringLiteral(
         "Запрет новых входов. Открытая позиция закрывается на следующей доступной свече по модели."));
     for (auto *b : {start, step, play, kill})
         controls->addWidget(b);
+    auto *speed = new QComboBox;
+    speed->setObjectName("paperSpeed");
+    speed->setAccessibleName(QStringLiteral("Скорость воспроизведения"));
+    speed->addItems({"1×", "2×", "5×", "10×"});
+    controls->addWidget(speed);
+    connect(speed, &QComboBox::currentIndexChanged, this, [this](int index) {
+        paper_timer_.setInterval(QList<int>{500, 250, 100, 50}.value(index, 500));
+    });
     controls->addStretch();
     layout->addLayout(controls);
     paper_status_ = text(QStringLiteral("Счёт не открыт."));
@@ -1848,17 +1898,8 @@ void ResearchPanel::present(const LabResult &r) {
     price_chart_->set_markers(markers);
     update_journey();
 }
-void ResearchPanel::demo(bool hourly) {
-    history_origins_.clear();
-    data_.clear();
-    selected_->clear();
-    diagnostics_.clear();
-    synthetic_ = true;
-    source_dirty_ = false;
-    local_project_ = false;
-    period_->setCurrentIndex(hourly ? 2 : 1);
-    if (!hourly)
-        higher_factor_->setCurrentIndex(0);
+std::map<QString, std::vector<quant::Bar>> ResearchPanel::demo_data(bool hourly) {
+    std::map<QString, std::vector<quant::Bar>> series;
     const QStringList names{"SBER", "GAZP", "LKOH"};
     for (int k = 0; k < 3; ++k) {
         auto date = QDate::currentDate().addDays(-550);
@@ -1874,7 +1915,7 @@ void ResearchPanel::demo(bool hourly) {
             const double open = (100 + k * 70) *
                                 std::exp(.0005 * i + .035 * std::sin(i * .11 + k) + .009 * std::sin(i * .73)),
                          close = open * (1 + .005 * std::sin(i * .41 + k));
-            data_[names[k]].push_back({start, start + (hourly ? 3600000 : 86400000), open,
+            series[names[k]].push_back({start, start + (hourly ? 3600000 : 86400000), open,
                                        std::max(open, close) * 1.006, std::min(open, close) * .994, close,
                                        10000.0 + (i % 17) * 1000,
                                        QDateTime::fromMSecsSinceEpoch(start)
@@ -1882,8 +1923,23 @@ void ResearchPanel::demo(bool hourly) {
                                            .offsetFromUtc()});
             ++i;
         }
-        selected_->addItem(names[k]);
+
     }
+    return series;
+}
+void ResearchPanel::demo(bool hourly) {
+    history_origins_.clear();
+    data_.clear();
+    selected_->clear();
+    diagnostics_.clear();
+    synthetic_ = true;
+    source_dirty_ = false;
+    local_project_ = false;
+    period_->setCurrentIndex(hourly ? 2 : 1);
+    if (!hourly)
+        higher_factor_->setCurrentIndex(0);
+    data_ = demo_data(hourly);
+    selected_->addItems({"SBER", "GAZP", "LKOH"});
     selected_->setCurrentIndex(0);
     quality_->setText(hourly ? QStringLiteral("ДЕМО H1: 3×360 синтетических часовых свечей, "
                                               "непрерывная условная сессия 24×7. Это не "

@@ -158,7 +158,9 @@ void ResearchPanel::finish_calendar(const QString &error) {
             .arg(days_with_candles).arg(candidates).arg(closed).arg(closed_with_candles).arg(unknown) +
             (examples.isEmpty() ? QString{} : QStringLiteral("\nДаты для проверки: ") + examples.join(", ")));
     }
-    calendar_days_.clear();
+    // Keep only a successful bounded public calendar until the dataset is invalidated.
+    if (!error.isEmpty())
+        calendar_days_.clear();
     candle_days_.clear();
     update_journey();
 }

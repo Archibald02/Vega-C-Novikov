@@ -28,7 +28,14 @@ QWidget *MainWindow::home_panel() {
     auto *demo = new QPushButton(QStringLiteral("Начать с ДЕМО"));
     demo->setObjectName("startDemo");
     demo->setProperty("primary", true);
-    intro->addWidget(demo, 0, Qt::AlignLeft);
+    auto *shortcuts = new QHBoxLayout;
+    auto *studio = new QPushButton(QStringLiteral("ДЕМО студии"));
+    studio->setToolTip(QStringLiteral("Сразу увидеть сделки, прогноз и сценарии на вымышленных ценах"));
+    shortcuts->addWidget(demo);
+    shortcuts->addWidget(studio);
+    shortcuts->addStretch();
+    intro->addLayout(shortcuts);
+    connect(studio, &QPushButton::clicked, this, [this] { lab_->open_studio_demo(); });
     connect(demo, &QPushButton::clicked, this, [this] {
         tabs_->setCurrentIndex(7);
         lab_->show_demo();

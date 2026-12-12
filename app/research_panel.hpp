@@ -82,6 +82,9 @@ class ResearchPanel : public QWidget {
     /** Navigate without loading data or recalculating; optionally reveal expert analytics. */
     void navigate_to(int index, bool advanced = false);
     void show_demo();
+    /** Separate synthetic workspace, without resetting a loaded or running project. */
+    void open_studio_demo();
+    void open_studio();
     QSize sizeHint() const override { return {1000, 600}; }
     QSize minimumSizeHint() const override { return {640, 350}; }
     int heightForWidth(int) const override { return minimumSizeHint().height(); }
@@ -90,6 +93,7 @@ class ResearchPanel : public QWidget {
     void disk_cleanup_finished(bool success);
 
   private:
+    static std::map<QString, std::vector<quant::Bar>> demo_data(bool hourly);
     void update_journey();
     void explain_bar(int index);
     QSpinBox *explanation_bar_ = nullptr;
@@ -148,6 +152,7 @@ class ResearchPanel : public QWidget {
     VisualChart *attribution_chart_;
     QDateEdit *from_, *till_;
     QCheckBox *custom_dates_, *reserve_, *expert_, *save_account_, *save_cash_, *manual_metadata_;
+    QCheckBox *backup_ = nullptr;
     QSpinBox *gap_;
     QCheckBox *bootstrap_enabled_;
     QSpinBox *bootstrap_simulations_, *bootstrap_block_, *bootstrap_seed_;

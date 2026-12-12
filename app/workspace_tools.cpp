@@ -39,6 +39,22 @@ void MainWindow::apply_text_size(int pixels) {
     pixels = std::clamp(pixels, 13, 18);
     auto style = base_style_;
     style.replace("font-size:13px", QStringLiteral("font-size:%1px").arg(pixels));
+    if (theme_ && theme_->currentIndex() == 1) {
+        style += R"(
+          QMainWindow,QWidget{background:#f2f6fb;color:#142f46;}
+          QFrame#welcomePanel,QFrame#welcomeGuide,QFrame#startCard,QFrame#studySetup{background:#fff;border:1px solid #c3d3e0;}
+          QLabel{background:transparent;}
+          QLabel#welcomeTitle,QLabel#cardTitle{color:#15354e;}
+          QLabel#workspaceContext,QLabel#welcomeDescription,QLabel#cardDescription{color:#345778;}
+          QSpinBox,QDoubleSpinBox,QDateEdit,QLineEdit,QComboBox,QToolButton,QPushButton,QPushButton[workspaceNav="true"]{background:#fff;color:#1b3750;border:1px solid #aabfd1;}
+          QToolButton:hover,QPushButton:hover{background:#d9f1ec;}
+          QTableWidget,QListWidget,QTextBrowser{background:white;color:#15354e;alternate-background-color:#eff5f6;gridline-color:#cfdfec;selection-color:white;selection-background-color:#167461;border:1px solid #bfd1e1;}
+          QListWidget::item{border-bottom:1px solid #d6e4ec;}
+          QHeaderView::section,QTabBar::tab{background:#deebf5;color:#234567;}
+          QTabBar::tab:selected,QPushButton:checked,QListWidget::item:selected,QPushButton[workspaceNav="true"]:checked{background:#146855;color:white;}
+          QSplitter::handle{background:#d6e4ec;}
+        )";
+    }
     setStyleSheet(style);
     if (table_)
         table_->verticalHeader()->setDefaultSectionSize(std::max(32, pixels + 20));
@@ -56,6 +72,13 @@ QWidget *MainWindow::workspace_preferences() {
     text_size_->setToolTip(QStringLiteral("Размер основного текста и элементов управления. Заголовки и "
                                           "подписи внутри графиков имеют отдельные размеры."));
     form->addRow(QStringLiteral("Основной текст"), text_size_);
+    theme_ = new QComboBox;
+    theme_->addItems({QStringLiteral("Тёмная"), QStringLiteral("Светлая с контрастными графиками")});
+    form->addRow(QStringLiteral("Тема рабочего места"), theme_);
+    connect(theme_, &QComboBox::currentIndexChanged, this, [this] {
+        apply_text_size(text_size_->value());
+        save_settings();
+    });
     column_preset_ = new QComboBox;
     column_preset_->addItems({QStringLiteral("Индивидуальный набор"), QStringLiteral("Все колонки"),
                               QStringLiteral("Обзор цены"), QStringLiteral("Спрос, предложение и спред")});
@@ -83,7 +106,11 @@ QWidget *MainWindow::workspace_preferences() {
     auto *reset = new QPushButton(QStringLiteral("Сбросить вид: текст 13 px и все колонки"));
     layout->addWidget(reset, 0, Qt::AlignLeft);
     connect(reset, &QPushButton::clicked, this, [this] {
+        theme_->setCurrentIndex(0);
         text_size_->setValue(13);
+        auto *header = table_->horizontalHeader();
+        for (int i = 0; i < header->count(); ++i)
+            header->moveSection(header->visualIndex(i), i);
         apply_column_preset(1);
         save_settings();
     });
@@ -113,6 +140,8 @@ void MainWindow::load_workspace_preferences() {
     int pixels = 13, hidden = 0;
     if (!test_mode_) {
         QSettings settings;
+        const QSignalBlocker theme_blocker(theme_);
+        theme_->setCurrentIndex(std::clamp(settings.value("workspace/theme", 0).toInt(), 0, 1));
         pixels = std::clamp(settings.value("workspace/text_pixels", 13).toInt(), 13, 18);
         hidden = settings.value("workspace/hidden_columns", 0).toInt() & 0x7c;
     }
@@ -131,6 +160,9 @@ void MainWindow::load_workspace_preferences() {
 }
 bool MainWindow::workspace_tools_test() {
     tabs_->setCurrentIndex(8);
+    theme_->setCurrentIndex(1);
+    if (!styleSheet().contains("#f2f6fb")) return false;
+    theme_->setCurrentIndex(0);
     const QList<QPair<const char *, int>> home_actions{
         {"startQuotes", 0}, {"startResearch", 7}, {"startLessons", 9}, {"startPortfolio", 10},
         {"startDemo", 7}};

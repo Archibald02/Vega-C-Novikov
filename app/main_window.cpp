@@ -187,7 +187,32 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
     frequency_->setToolTip(
         QStringLiteral("АЛОР: интервал выдачи от 100 мс; не гарантия задержки до экрана."));
     left->addRow(QStringLiteral("Источник"), provider_);
-    left->addRow(QStringLiteral("Тикеры"), symbols_);
+    auto *symbol_row = new QHBoxLayout;
+    auto *star = new QPushButton(QStringLiteral("☆"));
+    auto *recall = new QPushButton(QStringLiteral("Избранное"));
+    star->setToolTip(QStringLiteral("Заменить избранное текущим списком тикеров"));
+    star->setAccessibleName(star->toolTip());
+    recall->setToolTip(QStringLiteral("Вставить сохранённый список до подключения"));
+    symbol_row->addWidget(symbols_, 1);
+    symbol_row->addWidget(star);
+    symbol_row->addWidget(recall);
+    left->addRow(QStringLiteral("Тикеры"), symbol_row);
+    connect(star, &QPushButton::clicked, this, [this] {
+        try {
+            favorites_ = parse_symbols(symbols_->text());
+            save_settings();
+            connection_->setText(QStringLiteral("В избранном сохранено тикеров — %1").arg(favorites_.size()));
+        } catch (const std::exception &) {
+            connection_->setText(QStringLiteral("Для избранного укажите от 1 до 20 тикеров."));
+        }
+    });
+    connect(recall, &QPushButton::clicked, this, [this] {
+        if (favorites_.isEmpty() || !symbols_->isEnabled()) {
+            connection_->setText(QStringLiteral("Сохраните список кнопкой ☆. Чтобы сменить тикеры, остановите поток."));
+            return;
+        }
+        symbols_->setText(favorites_.join(", "));
+    });
     token_label_ = label(QStringLiteral("Токен АЛОР (необязательно)"));
     right->addRow(token_label_, token_);
     settings->addLayout(left, 1);
@@ -240,7 +265,7 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
     auto *metrics = new QHBoxLayout;
     auto metric = [metrics](const QString &title) {
         auto *box = new QFrame;
-        box->setStyleSheet("QFrame{background:#132235;border-radius:7px;}");
+        box->setStyleSheet("QFrame{background:#132235;color:#e7f0fa;border-radius:7px;}");
         auto *col = new QVBoxLayout(box);
         col->setContentsMargins(14, 9, 14, 9);
         col->addWidget(label(title, "color:#91a7be;font-size:11px;"));
@@ -267,6 +292,7 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
          QStringLiteral("Предложение, ₽"), QStringLiteral("Спред, б.п."), QStringLiteral("Изм. дня, %"),
          QStringLiteral("SMA, ₽"), QStringLiteral("Время данных*"), QStringLiteral("Ответ, с")});
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table_->horizontalHeader()->setSectionsMovable(true);
     table_->verticalHeader()->hide();
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -438,7 +464,10 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
     update_workspace();
     if (!test_mode_) {
         QSettings s;
-        symbols_->setText(s.value("symbols", symbols_->text()).toString());
+        try { symbols_->setText(parse_symbols(s.value("symbols", symbols_->text()).toString()).join(", ")); }
+        catch (const std::exception &) {}
+        try { favorites_ = parse_symbols(s.value("workspace/favorites").toString()); }
+        catch (const std::exception &) {}
         window_->setValue(s.value("window", 20).toInt());
         frequency_->setValue(s.value("frequency", 250).toInt());
         provider_->setCurrentIndex(0);
@@ -718,6 +747,8 @@ void MainWindow::reset_local_data() {
     metric_count_->setText(QStringLiteral("—"));
     indicator_text_->setText(QStringLiteral("Данные сессии очищены."));
     alert_text_->setText(QStringLiteral("Пороги очищены."));
+    favorites_.clear();
+    theme_->setCurrentIndex(0);
     symbols_->setText("SBER, GAZP, LKOH, YDEX");
     provider_->setCurrentIndex(0);
     capital_->setValue(100000);
@@ -755,7 +786,10 @@ void MainWindow::save_settings() {
     if (test_mode_)
         return;
     QSettings s;
-    s.setValue("symbols", symbols_->text());
+    try { s.setValue("symbols", parse_symbols(symbols_->text()).join(", ")); }
+    catch (const std::exception &) { s.remove("symbols"); }
+    if (!favorites_.isEmpty()) s.setValue("workspace/favorites", favorites_.join(", "));
+    if (theme_) s.setValue("workspace/theme", theme_->currentIndex());
     s.setValue("window", window_->value());
     s.setValue("frequency", frequency_->value());
     s.setValue("provider", provider_->currentIndex());
@@ -1346,7 +1380,7 @@ bool MainWindow::exercise_privacy_test() {
         settings.sync();
         const QStringList allowed{"symbols",     "window",  "frequency",   "provider",
                                   "performance", "history", "poll_seconds", "workspace/text_pixels",
-                                  "workspace/hidden_columns"};
+                                  "workspace/hidden_columns", "workspace/theme", "workspace/favorites"};
         for (const auto &key : settings.allKeys())
             if (!allowed.contains(key) || settings.value(key).toString().contains("SYNTHETIC_TEST_TOKEN") ||
                 settings.value(key).toString().contains("ENVIRONMENT_CANARY"))

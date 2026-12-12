@@ -22,11 +22,15 @@ class VisualChart : public QWidget {
     void set_range(double lower, double upper);
     void focus_x(double x);
     void set_markers(const QVector<QPointF> &markers);
+    /** Candle index and signed fill price. Negative quantities are sales. */
+    void set_trades(const QVector<QPointF> &trades);
+    void full_screen();
     void set_cursor(double fraction);
     void reset_view();
     static QString interaction_help();
     void clear(const QString &message = QStringLiteral("Данных пока нет"));
   signals:
+    void candle_selected(int index);
     void range_changed(double lower, double upper);
     void cursor_changed(double fraction);
 
@@ -45,7 +49,7 @@ class VisualChart : public QWidget {
     double lower_ = 0, upper_ = 1, xmin_ = 0, xmax_ = 1, ymin_ = 0, ymax_ = 1;
     double full_min_ = 0, full_max_ = 1, cursor_ = -1, drag_x_ = 0;
     bool dragging_ = false;
-    QVector<QPointF> markers_;
+    QVector<QPointF> markers_, trades_;
     QVector<PlotLine> lines_;
     QVector<Candle> bars_;
     QString title_, subtitle_, hover_;

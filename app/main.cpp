@@ -3,6 +3,9 @@
 #include "research_panel.hpp"
 #include <QFile>
 #include <QApplication>
+#include <QDialog>
+#include <QThreadPool>
+#include <algorithm>
 #include <QDir>
 #include <QFontDatabase>
 #include <QFont>
@@ -32,7 +35,39 @@ int main(int argc, char **argv) {
     QCoreApplication::setOrganizationName("QuantPriceLab");
     QCoreApplication::setApplicationName("QuantPriceLive");
     QCoreApplication::setApplicationVersion(QStringLiteral(QUANT_PRICE_LIVE_VERSION));
+    QThreadPool::globalInstance()->setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 4));
     const auto args = app.arguments();
+    if (args.contains("--studio-test")) {
+        QTemporaryDir private_cache;
+        if (!private_cache.isValid()) return 1;
+        app.setProperty("historyCacheDirectory", private_cache.path());
+        live::ResearchPanel panel;
+        panel.open_studio_demo();
+        QTimer timer;
+        int page = 0;
+        QObject::connect(&timer, &QTimer::timeout, &app, [&] {
+            auto *dialog = panel.findChild<QDialog *>("studyStudio");
+            if (!dialog || !dialog->property("studioReady").toBool()) return;
+            auto *navigation = dialog->findChild<QListWidget *>("studioNav");
+            if (!navigation || navigation->count() < 13) { app.exit(1); return; }
+            if (page < navigation->count()) {
+                navigation->setCurrentRow(page);
+                const int option = args.indexOf("--studio-shots");
+                if (option > 0 && option + 1 < args.size()) {
+                    const auto path = QDir(args[option + 1]).filePath(QString("studio-%1.png").arg(page));
+                    if (!dialog->grab().save(path)) { app.exit(1); return; }
+                }
+                ++page;
+            } else {
+                timer.stop();
+                panel.clear_private_state();
+                app.exit(dialog->isVisible() ? 1 : 0);
+            }
+        });
+        timer.start(70);
+        QTimer::singleShot(45000, &app, [&] { app.exit(1); });
+        return app.exec();
+    }
     // Explicit offline tools create no main window and never start a data provider.
     if (args.contains("--verify-snapshot") || args.contains("--defense-example") || args.contains("--defense-test")) {
         const bool verify = args.contains("--verify-snapshot");

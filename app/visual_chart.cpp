@@ -1,5 +1,9 @@
 #include "visual_chart.hpp"
 #include <QDateTime>
+#include <QDialog>
+#include <QShortcut>
+#include <QVBoxLayout>
+#include <QPushButton>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -10,6 +14,13 @@
 namespace live {
 VisualChart::VisualChart(QWidget *parent) : QWidget(parent) {
     setMinimumHeight(220);
+    setFocusPolicy(Qt::StrongFocus);
+    setToolTip(QStringLiteral("Развернуть график — F11 или правая кнопка мыши. Вернуться — Esc."));
+    auto *shortcut = new QShortcut(QKeySequence(Qt::Key_F11), this);
+    shortcut->setContext(Qt::WidgetShortcut);
+    connect(shortcut, &QShortcut::activated, this, &VisualChart::full_screen);
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(this, &QWidget::customContextMenuRequested, this, &VisualChart::full_screen);
     setMouseTracking(true);
     setAttribute(Qt::WA_OpaquePaintEvent);
 }
@@ -22,6 +33,7 @@ void VisualChart::set_lines(const QVector<PlotLine> &lines, const QString &title
         if (line.points.size() > 500)
             line.points.resize(500);
     bars_.clear();
+    trades_.clear();
     markers_.clear();
     title_ = title;
     subtitle_ = subtitle;
@@ -36,6 +48,8 @@ void VisualChart::set_histogram(const QVector<QPointF> &bins, const QString &tit
     update();
 }
 void VisualChart::set_candles(const QVector<Candle> &bars, const QString &title, const QString &subtitle) {
+    histogram_ = false;
+    trades_.clear();
     bars_ = bars.mid(0, 5000);
     lines_.clear();
     title_ = title;
@@ -48,8 +62,13 @@ void VisualChart::set_candles(const QVector<Candle> &bars, const QString &title,
 void VisualChart::clear(const QString &message) {
     if (bars_.isEmpty() && lines_.isEmpty() && title_ == message && subtitle_.isEmpty())
         return;
+    for (auto *expanded : findChildren<QDialog *>("expandedChart"))
+        expanded->reject();
     bars_.clear();
     lines_.clear();
+    markers_.clear();
+    trades_.clear();
+    cache_ = {};
     title_ = message;
     subtitle_.clear();
     hover_.clear();
@@ -171,12 +190,54 @@ void VisualChart::set_markers(const QVector<QPointF> &markers) {
     valid_ = false;
     update();
 }
+void VisualChart::set_trades(const QVector<QPointF> &trades) {
+    trades_ = trades.mid(0, 20000);
+    valid_ = false;
+    update();
+}
+void VisualChart::full_screen() {
+    if (property("expanded").toBool()) {
+        window()->close();
+        return;
+    }
+    if (bars_.isEmpty() && lines_.isEmpty())
+        return;
+    auto *dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName("expandedChart");
+    dialog->setWindowTitle(title_);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *chart = new VisualChart(dialog);
+    chart->setProperty("expanded", true);
+    if (!bars_.isEmpty()) {
+        chart->set_candles(bars_, title_, subtitle_);
+        chart->view_ = view_;
+        chart->set_trades(trades_);
+        connect(chart, &VisualChart::candle_selected, this, &VisualChart::candle_selected);
+    } else {
+        chart->set_lines(lines_, title_, subtitle_);
+        chart->histogram_ = histogram_;
+        chart->set_range(lower_, upper_);
+        chart->set_markers(markers_);
+    }
+    layout->addWidget(chart, 1);
+    auto *back = new QPushButton(QStringLiteral("Вернуться  ·  Esc"));
+    layout->addWidget(back);
+    connect(back, &QPushButton::clicked, dialog, &QDialog::reject);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->showFullScreen();
+    chart->setFocus();
+}
 void VisualChart::set_cursor(double fraction) {
     cursor_ = fraction;
     update();
 }
 void VisualChart::mousePressEvent(QMouseEvent *e) {
     if (e->button() == Qt::LeftButton) {
+        if (!bars_.isEmpty() && shown_ && price_area_.contains(e->position())) {
+            const double t = (e->position().x() - price_area_.left()) / price_area_.width();
+            emit candle_selected(begin_ + std::clamp(int(t * shown_), 0, shown_ - 1));
+        }
         dragging_ = true;
         drag_x_ = e->position().x();
         e->accept();
@@ -323,6 +384,18 @@ void VisualChart::rebuild() {
         p.setPen(QPen(QColor("#efc571"), 1.7));
         p.setBrush(Qt::NoBrush);
         p.drawPath(sma);
+        for (const auto &fill : trades_) {
+            if (fill.x() < begin_ || fill.x() >= bars_.size())
+                continue;
+            const double xx = price_area_.left() + (fill.x() - begin_ + .5) * step;
+            const int direction = fill.y() > 0 ? 1 : -1;
+            const double yy = std::clamp(y(std::abs(fill.y())), price_area_.top() + 12,
+                                         price_area_.bottom() - 12);
+            p.setPen(QColor("#101c2b"));
+            p.setBrush(QColor(direction == 1 ? "#46f7bc" : "#ff9863"));
+            p.drawPolygon(QPolygonF{{xx, yy}, {xx - 6, yy + direction * 11},
+                                    {xx + 6, yy + direction * 11}});
+        }
         p.restore();
         p.setPen(QColor("#91a7be"));
         p.drawText(QRectF(price_area_.left(), height() - 28, 180, 20), Qt::AlignLeft,
