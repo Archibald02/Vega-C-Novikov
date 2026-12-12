@@ -1,41 +1,27 @@
-#include "quant/studies.hpp"
 #include "research_panel.hpp"
+#include "studio_data.hpp"
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QFileDialog>
+#include <QGridLayout>
 #include <QHeaderView>
+#include <QMenu>
 #include <QScrollArea>
 #include <QSlider>
 #include <QSplitter>
 #include <QTimeZone>
 #include <QtConcurrent>
 #include <cmath>
+#include <numeric>
 
 namespace live {
 namespace {
 using namespace quant::study;
-struct Request {
-    QString source;
-    QStringList names;
-    Universe assets;
-    quant::SimConfig config;
-    QMap<QDate, int> calendar;
-    bool bic = true;
-    int stages = 2, omit = 1, window = 20;
-    double trail = .03;
-};
-struct Output {
-    Forecast f;
-    Markets m;
-    Trials t;
-    QString error;
-    qint64 ms = 0;
-};
-using Data = std::shared_ptr<const Request>;
-using Results = std::shared_ptr<const Output>;
+using namespace studio_data;
 const QStringList pages = {
     "Обзор и качество", "Календарь",      "Сделки на свечах", "Сравнение", "Устойчивость",
     "Прогноз цены",     "Волатильность",  "Сценарии риска",   "Пары",      "Портфель",
-    "Выплаты и сплиты", "Урок о будущем", "Словарь"};
+    "Выплаты и сплиты", "Урок о будущем", "Словарь",          "Скринер",   "Разбор результата"};
 const QColor teal("#4be0ba"), amber("#fac476"), red("#ff8893"), blue("#80b9ff");
 QString number(double x, int digits = 3) {
     return std::isfinite(x) ? QString::number(x, 'f', digits) : QStringLiteral("—");
@@ -421,19 +407,19 @@ void risk(QVBoxLayout *l, Results r) {
 }
 void pairs_page(QVBoxLayout *l, Data d, Results r) {
     auto &m = r->m;
-    if (m.observations < 3) {
+    if (m.pair_observations < 3) {
         note(l, "Загрузите хотя бы две акции с общими интервалами свечей.");
         return;
     }
     note(l,
          QString("%1  /  %2     ·     α %3 за свечу     β %4")
-             .arg(d->names[0], d->names[1], pct(m.alpha), number(m.beta)),
+             .arg(d->names[0], d->names[d->peer], pct(m.alpha), number(m.beta)),
          true);
     note(l,
-         QString("Согласовано %1 доходностей по всем выбранным инструментам. База регрессии — %2. Для "
+         QString("Согласовано %1 доходностей только этой пары. База регрессии — %2. Для "
                  "сравнения с IMOEX загрузите дневные свечи и нажмите кнопку сверки индекса в лаборатории.")
-             .arg(m.observations)
-             .arg(d->names[1]));
+             .arg(m.pair_observations)
+             .arg(d->names[d->peer]));
     if (!m.rolling.empty())
         chart(l, "Скользящая корреляция", QString("Окно — %1 пар доходностей.").arg(d->window),
               {curve("Корреляция", teal, m.rolling, d->window)});
@@ -463,12 +449,24 @@ void pairs_page(QVBoxLayout *l, Data d, Results r) {
 }
 void portfolio(QVBoxLayout *l, Data d, Results r) {
     const auto &m = r->m;
+    if (r->t.portfolio_unavailable)
+        note(l, "Общий счёт недоступен. Проверьте лоты, шаг цены, лимиты и пересечение свечей.");
     if (!r->t.portfolio.empty()) {
         chart(l, "Ваши правила на корзине", "Общий баланс, входы и выходы на следующем общем открытии.",
               {curve("Капитал", teal, r->t.portfolio, 0)});
-        note(l, "Перенесены выражения входа и выхода, периоды индикаторов, издержки и лимиты потерь. До 80 % "
-                "поровну. Пересмотр каждые 20 свечей. Одна акция в лоте, без округления цены, ступеней, "
-                "задержек и защитных стопов отдельного инструмента.");
+        note(l, QString("Перенесены выражения, периоды, издержки и лимиты потерь. Доля на бумагу до %1. "
+                        "Пересмотр каждые 20 свечей. Без ступеней, задержек и защитных стопов отдельного "
+                        "инструмента.")
+                    .arg(pct(std::min(d->config.allocation, .8 / d->assets.size()))));
+        auto *info = table(l, {"Бумага", "Лот", "Шаг цены"}, int(d->contracts.size()));
+        int j = 0;
+        for (const auto &c : d->contracts)
+            row(info, j++,
+                {QString::fromStdString(c.symbol), QString::number(c.lot),
+                 c.tick > 0 ? QString::number(c.tick, 'g', 10) : "без округления"});
+        if (!d->fallback.empty())
+            note(l, "Условные параметры (лот 1, без округления) для " + d->fallback.join(", ") +
+                        ". Проверьте спецификацию до интерпретации.");
     }
     if (m.frontier.empty()) {
         note(l, "Нужны общие доходности минимум двух инструментов с ненулевой дисперсией.");
@@ -589,81 +587,244 @@ void dictionary(QVBoxLayout *l) {
         });
     }
 }
+void screener(QVBoxLayout *l, Data d) {
+    note(l, "Скринер выбранных бумаг", true);
+    note(l, "Только последние закрытые свечи с совпадающим началом и концом двух интервалов. "
+            "Устаревшие ряды исключены. Оборот оценён как объём × цена закрытия.");
+    auto *sort = new QComboBox;
+    sort->addItems(
+        {"Лидеры роста", "Лидеры падения", "Оборот", "Относительный объём", "Разрыв открытия по модулю"});
+    sort->setAccessibleName("Ранжировать по показателю");
+    l->addWidget(sort);
+    auto *filter = new QCheckBox("Только объём от двух средних или разрыв от 2 %");
+    l->addWidget(filter);
+    const auto &b = d->assets.front();
+    struct Rank {
+        QString name;
+        double ret, cash, volume, gap;
+    };
+    std::vector<Rank> all;
+    for (int k = 0; k < d->names.size(); ++k) {
+        const auto &a = d->assets[k];
+        if (a.size() < 2 || a.back().end != b.back().end || a.back().time != b.back().time ||
+            a[a.size() - 2].time != b[b.size() - 2].time || a[a.size() - 2].end != b[b.size() - 2].end)
+            continue;
+        double avg = 0;
+        if (a.size() >= 21)
+            for (auto i = a.size() - 21; i < a.size() - 1; ++i)
+                avg += a[i].volume / 20;
+        const double prior = a[a.size() - 2].close;
+        all.push_back({d->names[k], a.back().close / prior - 1, a.back().volume * a.back().close,
+                       avg > 0 ? a.back().volume / avg : -1, a.back().open / prior - 1});
+    }
+    auto *t = table(l, {"Тикер", "Изменение", "Оборот ≈", "Объём / 20", "Разрыв"}, int(all.size()));
+    auto *info = note(l, "");
+    auto update = [all, sort, filter, t, info, total = d->names.size()] {
+        auto rows = all;
+        const int key = sort->currentIndex();
+        auto value = [key](const Rank &v) {
+            switch (key) {
+            case 1:
+                return -v.ret;
+            case 2:
+                return v.cash;
+            case 3:
+                return v.volume;
+            case 4:
+                return std::abs(v.gap);
+            default:
+                return v.ret;
+            }
+        };
+        std::stable_sort(rows.begin(), rows.end(),
+                         [&](const auto &x, const auto &y) { return value(x) > value(y); });
+        t->setRowCount(int(rows.size()));
+        int i = 0;
+        for (const auto &v : rows) {
+            if (filter->isChecked() && v.volume < 2 && std::abs(v.gap) < .02)
+                continue;
+            cell(t, i, 0, v.name);
+            cell(t, i, 1, pct(v.ret), v.ret);
+            cell(t, i, 2, number(v.cash, 0));
+            cell(t, i, 3, v.volume < 0 ? "—" : number(v.volume, 2) + " ×", v.volume >= 2 ? .1 : 0);
+            cell(t, i++, 4, pct(v.gap), v.gap);
+        }
+        t->setRowCount(i);
+        info->setText(QString("Показано %1 из %2. Исключено по времени — %3. Объём сравнивается с 20 "
+                              "предыдущими свечами без текущей.")
+                          .arg(i)
+                          .arg(total)
+                          .arg(total - rows.size()));
+    };
+    QObject::connect(sort, &QComboBox::currentIndexChanged, t, update);
+    QObject::connect(filter, &QCheckBox::toggled, t, update);
+    update();
+    std::map<std::pair<qint64, qint64>, Series> common;
+    for (const auto &a : d->assets) {
+        int k = int(&a - d->assets.data());
+        for (const auto &bar : a) {
+            auto &p = common[{bar.time, bar.end}];
+            if (int(p.size()) == k)
+                p.push_back(bar.close);
+        }
+    }
+    Matrix values(d->assets.size());
+    for (const auto &entry : common)
+        if (entry.second.size() == values.size())
+            for (std::size_t i = 0; i < values.size(); ++i)
+                values[i].push_back(entry.second[i]);
+    if (values[0].size() < 2) {
+        note(l, "Слишком мало общих интервалов для графика.");
+        return;
+    }
+    QVector<PlotLine> lines;
+    const QVector<QColor> palette{teal, blue, amber, red, QColor("#bb91fe"), QColor("#f99663")};
+    for (int k = 0; k < d->names.size(); ++k) {
+        const auto start = values[k][0];
+        for (auto &x : values[k])
+            x = x / start * 100;
+        lines.append(curve(d->names[k], palette[k], values[k]));
+    }
+    chart(l, "Сравнение цен от 100", "Только общие интервалы, по горизонтали номер наблюдения. Без выплат.",
+          lines);
+}
+void review(QVBoxLayout *l, Data d, Results r) {
+    note(l, "Разбор опыта", true);
+    for (const auto &line : interpret(*d, *r))
+        note(l, line);
+    note(l, "Работа модулей", true);
+    for (const auto &line : r->diagnostics)
+        note(l, line);
+    note(l, "Изменение критерия затрагивает прогноз. Выбор пары и окна влияет на совместные ряды. "
+            "Параметры выхода и исключения запускают прогоны правил. При закрытии студии кэш сбрасывается.");
+}
 void render_page(QScrollArea *viewport, int index, Data d, Results r) {
     auto *page = new QWidget;
     auto *l = new QVBoxLayout(page);
     l->setContentsMargins(16, 10, 16, 14);
     l->setSpacing(12);
-    switch (index) {
-    case 0:
-        overview(l, d, r);
-        break;
-    case 1:
-        calendar(l, d, r);
-        break;
-    case 2:
-        trades(l, d, r);
-        break;
-    case 3:
-        comparison(l, r);
-        break;
-    case 4:
-        sensitivity(l, r);
-        break;
-    case 5:
-        price(l, d, r);
-        break;
-    case 6:
-        volatility(l, d, r);
-        break;
-    case 7:
-        risk(l, r);
-        break;
-    case 8:
-        pairs_page(l, d, r);
-        break;
-    case 9:
-        portfolio(l, d, r);
-        break;
-    case 10:
-        actions(l, d);
-        break;
-    case 11:
-        lesson(l, r);
-        break;
-    case 12:
-        dictionary(l);
-        break;
-    }
+    const bool needs_rules = (index >= 1 && index <= 4) || index == 11;
+    const bool needs_model = index >= 5 && index <= 7;
+    if (needs_rules && !r->trial_error.isEmpty())
+        note(l, r->trial_error);
+    else if (needs_model && !r->forecast_error.isEmpty())
+        note(l, r->forecast_error);
+    else if (index == 8 && !r->market_error.isEmpty())
+        note(l, r->market_error);
+    else
+        switch (index) {
+        case 0:
+            for (const auto &msg : {r->trial_error, r->forecast_error, r->market_error})
+                if (!msg.isEmpty())
+                    note(l, msg);
+            overview(l, d, r);
+            note(l, r->diagnostics.join("   /   "));
+            break;
+        case 1:
+            calendar(l, d, r);
+            break;
+        case 2:
+            trades(l, d, r);
+            break;
+        case 3:
+            comparison(l, r);
+            break;
+        case 4:
+            sensitivity(l, r);
+            break;
+        case 5:
+            price(l, d, r);
+            break;
+        case 6:
+            volatility(l, d, r);
+            break;
+        case 7:
+            risk(l, r);
+            break;
+        case 8:
+            pairs_page(l, d, r);
+            break;
+        case 9:
+            if (!r->market_error.isEmpty())
+                note(l, r->market_error);
+            if (!r->trial_error.isEmpty())
+                note(l, r->trial_error);
+            portfolio(l, d, r);
+            break;
+        case 10:
+            actions(l, d);
+            break;
+        case 11:
+            lesson(l, r);
+            break;
+        case 13:
+            screener(l, d);
+            break;
+        case 14:
+            review(l, d, r);
+            break;
+        case 12:
+            dictionary(l);
+            break;
+        }
     l->addStretch();
     viewport->setWidget(page);
 }
-Results compute(Data d, const std::shared_ptr<std::atomic<bool>> &cancel) {
+// A cache belongs to one open, immutable data set. Only these UI parameters can change.
+Results compute(Data d, Data prior, Results previous, const std::shared_ptr<std::atomic<bool>> &cancel) {
     QElapsedTimer elapsed;
     elapsed.start();
     auto r = std::make_shared<Output>();
-    try {
-        for (auto &a : d->assets)
-            quant::validate_bars(a);
+    const bool cached = prior && previous;
+    auto calculate = [&](QString name, bool reuse, QString &failure, auto &target, auto job) {
         if (cancel->load())
-            return {};
-        r->f = forecast(d->assets[0], d->bic, 42, cancel.get());
-        if (d->assets.size() > 1) {
-            const auto cost =
-                d->config.commission_rate + (d->config.spread_bps * .5 + d->config.slippage_bps) / 10000;
-            r->m = markets(d->assets, d->window, cost, cancel.get());
+            return;
+        const auto before = elapsed.elapsed();
+        try {
+            target = job(reuse);
+            if (reuse)
+                ++r->reused;
+            r->diagnostics << name + (reuse ? " · из памяти"
+                                            : QString(" · %1 мс").arg(elapsed.elapsed() - before));
+        } catch (const std::exception &) {
+            failure = name + " — расчёт недоступен. Проверьте цены, длину истории и параметры. Остальные "
+                             "разделы доступны.";
+            r->diagnostics << failure;
         }
-        r->t = trials(d->assets, d->config, d->stages, d->trail, d->omit, cancel.get());
-        r->ms = elapsed.elapsed();
-    } catch (const std::exception &) {
-        r->error =
-            "Не удалось рассчитать этот набор. Проверьте хронологию, диапазоны цен и параметры правил.";
-    }
-    return r;
+    };
+    calculate("Прогноз", cached && previous->forecast_error.isEmpty() && prior->bic == d->bic,
+              r->forecast_error, r->f, [&](bool reuse) {
+                  return reuse ? previous->f : forecast(d->assets[0], d->bic, 42, cancel.get());
+              });
+    if (d->assets.size() > 1)
+        calculate("Совместные ряды",
+                  cached && previous->market_error.isEmpty() && prior->window == d->window &&
+                      prior->peer == d->peer,
+                  r->market_error, r->m, [&](bool reuse) {
+                      const auto cost = d->config.commission_rate +
+                                        (d->config.spread_bps * .5 + d->config.slippage_bps) / 10000;
+                      return reuse ? previous->m : markets(d->assets, d->window, cost, cancel.get(), d->peer);
+                  });
+    calculate("Правила",
+              cached && previous->trial_error.isEmpty() && prior->stages == d->stages &&
+                  prior->trail == d->trail && prior->omit == d->omit,
+              r->trial_error, r->t, [&](bool reuse) {
+                  return reuse ? previous->t
+                               : trials(d->assets, d->config, d->stages, d->trail, d->omit, cancel.get(),
+                                        d->contracts);
+              });
+    r->ms = elapsed.elapsed();
+    return cancel->load() ? Results{} : r;
 }
 void studio(ResearchPanel *parent, Request request) {
     if (parent->findChild<QDialog *>("studyStudio"))
         return;
+    if (request.contracts.empty()) {
+        for (const auto &name : request.names) {
+            request.contracts.push_back({name.toStdString(), 1, 0});
+            request.fallback << name;
+        }
+    }
     auto *dialog = new QDialog(parent);
     dialog->setWindowTitle("Quant Price Live   /   Студия исследований");
     dialog->setObjectName("studyStudio");
@@ -688,22 +849,36 @@ void studio(ResearchPanel *parent, Request request) {
              .arg(request.assets[0].size()),
          true);
     note(root, request.source + "    ·    Только учебное моделирование. Реальных поручений нет.");
-    auto *form = new QHBoxLayout;
+    auto *form = new QGridLayout;
     auto *controls = new QWidget;
     controls->setLayout(form);
     root->addWidget(controls);
     form->setContentsMargins(0, 0, 0, 0);
     auto *score = new QComboBox;
+    score->setObjectName("studioScore");
     score->addItems({"BIC", "AIC"});
-    form->addWidget(score);
+    int col = 0;
+    auto addControl = [&](QString label, QWidget *input) {
+        form->addWidget(new QLabel(label), 0, col);
+        form->addWidget(input, 1, col++);
+        input->setAccessibleName(label);
+    };
+    addControl("Критерий", score);
+    auto *peer = new QComboBox;
+    peer->addItems(request.names.mid(1));
+    if (peer->count())
+        addControl("Пара с " + request.names[0], peer);
+    else {
+        peer->setParent(controls);
+        peer->hide();
+    }
     auto choice = [&](QString title, int value, int lo, int hi, QString suffix = QString{}) {
-        form->addWidget(new QLabel(title));
         auto *spin = new QSpinBox;
         spin->setRange(lo, hi);
         spin->setValue(value);
         spin->setSuffix(suffix);
         spin->setAccessibleName(title);
-        form->addWidget(spin);
+        addControl(title, spin);
         return spin;
     };
     auto *window = choice("Корреляция", 20, 3, 500);
@@ -712,7 +887,7 @@ void studio(ResearchPanel *parent, Request request) {
     auto *omit = choice("Убрать лучших", 1, 0, 10);
     auto *run = new QPushButton("Применить");
     run->setObjectName("runStudy");
-    form->addWidget(run);
+    form->addWidget(run, 1, col);
     auto *guided = new QPushButton("Маршрут для новичка");
     guided->setCheckable(true);
     auto *next = new QPushButton("Дальше  →");
@@ -741,6 +916,10 @@ void studio(ResearchPanel *parent, Request request) {
     status->setWordWrap(true);
     auto *close = new QPushButton("Закрыть   Esc");
     footer->addWidget(status, 1);
+    auto *save = new QPushButton("Отчёт…");
+    save->setToolTip("Сохранить сводку без исходных свечей в PDF, HTML или JSON");
+    save->setEnabled(false);
+    footer->addWidget(save);
     footer->addWidget(guided);
     footer->addWidget(next);
     footer->addWidget(close);
@@ -768,6 +947,24 @@ void studio(ResearchPanel *parent, Request request) {
     auto current = std::make_shared<Request>(std::move(request));
     auto data = std::make_shared<Data>();
     auto result = std::make_shared<Results>();
+    QObject::connect(save, &QPushButton::clicked, dialog, [=] {
+        if (!*data || !*result || watcher->isRunning())
+            return;
+        QString filter;
+        QPointer<QDialog> alive(dialog);
+        const auto snapshot = *data;
+        const auto output = *result;
+        auto path =
+            QFileDialog::getSaveFileName(dialog, "Сохранить сводку без исходных свечей", "QuantStudio",
+                                         "PDF (*.pdf);;HTML (*.html);;JSON (*.json)", &filter);
+        if (!alive || path.isEmpty())
+            return;
+        if (QFileInfo(path).suffix().isEmpty())
+            path += filter.startsWith("JSON") ? ".json" : filter.startsWith("HTML") ? ".html" : ".pdf";
+        status->setText(write_report(path, *snapshot, *output)
+                            ? "Сводка сохранена."
+                            : "Не удалось записать сводку. Проверьте тип файла и права.");
+    });
     QObject::connect(menu, &QListWidget::currentRowChanged, dialog, [=](int index) {
         if (*result && !cancel->load())
             render_page(viewport, index, *data, *result);
@@ -780,20 +977,23 @@ void studio(ResearchPanel *parent, Request request) {
         gate->setEnabled(true);
         close->setText("Закрыть   Esc");
         const auto ready = watcher->result();
-        if (!ready || !ready->error.isEmpty()) {
-            status->setText(ready ? ready->error : "Отменено");
+        if (!ready) {
+            status->setText("Отменено");
             return;
         }
         *result = ready;
+        save->setEnabled(true);
+        dialog->setProperty("studioReused", ready->reused);
         const auto &d = **data;
         status->setText(QString("%1 мс   ·   %2   ·   окно %3   ·   ступеней %4   ·   стоп %5   ·   "
-                                "пропущено входов %6   ·   F11 на графике")
+                                "из памяти %6   ·   F11 на графике")
                             .arg(ready->ms)
                             .arg(d.bic ? "BIC" : "AIC")
                             .arg(d.window)
                             .arg(d.stages)
                             .arg(pct(d.trail))
-                            .arg(ready->t.excluded));
+                            .arg(ready->reused));
+        status->setToolTip(ready->diagnostics.join("\n"));
         menu->setEnabled(true);
         if (menu->currentRow() < 0)
             menu->setCurrentRow(0);
@@ -809,6 +1009,7 @@ void studio(ResearchPanel *parent, Request request) {
                             "расчёт с пропусками.");
             return;
         }
+        save->setEnabled(false);
         guided->setEnabled(false);
         controls->setEnabled(false);
         menu->setEnabled(false);
@@ -817,15 +1018,18 @@ void studio(ResearchPanel *parent, Request request) {
         close->setText("Отменить и закрыть");
         status->setText("Считаем модели и повторные прогоны в фоне…");
         delete viewport->takeWidget();
-        result->reset();
+        Data prior = *data;
+        Results previous = *result;
+        current->peer = std::max(1, peer->currentIndex() + 1);
         current->bic = score->currentIndex() == 0;
         current->stages = stages->value();
         current->window = window->value();
         current->omit = omit->value();
         current->trail = trail->value() * .01;
         *data = std::make_shared<const Request>(*current);
-        watcher->setFuture(
-            QtConcurrent::run([snapshot = *data, cancel] { return compute(snapshot, cancel); }));
+        watcher->setFuture(QtConcurrent::run([snapshot = *data, cancel, prior, previous] {
+            return compute(snapshot, prior, previous, cancel);
+        }));
     });
     dialog->open();
     run->click();
@@ -871,6 +1075,17 @@ void ResearchPanel::open_studio() {
             d.names.append(kv.first);
             d.assets.push_back(std::move(bars));
         }
+    }
+    d.contracts.push_back({d.names[0].toStdString(), d.config.lot, d.config.tick_size});
+    for (int k = 1; k < d.names.size(); ++k) {
+        Contract c{d.names[k].toStdString(), 1, 0};
+        if (!synthetic_ && !local_project_)
+            for (const auto &item : catalog_.instruments())
+                if (item.symbol == d.names[k] && item.lot_size > 0 && item.tick_size > 0)
+                    c = {item.symbol.toStdString(), item.lot_size, item.tick_size};
+        if (!c.tick)
+            d.fallback << d.names[k];
+        d.contracts.push_back(c);
     }
     studio(this, std::move(d));
 }

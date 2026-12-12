@@ -77,6 +77,29 @@ TEST_CASE("Market studies intersect endpoints and use only training for hedge fi
     b.erase(b.begin() + 6);
     CHECK(markets({a, b}, 20, 0).observations == 147);
 }
+TEST_CASE("Third-symbol gaps cannot shrink a selected pair or alter the hedge") {
+    const auto a = history(), b = history(150, .7);
+    const auto pair = markets({a, b}, 20, .0001);
+    const auto basket = markets({a, history(3), b}, 20, .0001, nullptr, 2);
+    CHECK(basket.observations == 2);
+    CHECK(basket.frontier.empty());
+    CHECK(basket.pair_observations == 149);
+    CHECK(basket.rolling == pair.rolling);
+    CHECK(basket.pair_equity == pair.pair_equity);
+    CHECK(basket.hedge == pair.hedge);
+    CHECK_THROWS(markets({a, b}, 20, 0, nullptr, 2));
+    const std::vector<Contract> contracts{{"FIRST", 1000000, .05}, {"OTHER", 1000000, .01}};
+    auto result = trials({a, b}, {}, 1, 0, 0, nullptr, contracts);
+    REQUIRE(result.portfolio.size() == 151);
+    CHECK(*std::min_element(result.portfolio.begin(), result.portfolio.end()) == 100000);
+    CHECK(*std::max_element(result.portfolio.begin(), result.portfolio.end()) == 100000);
+    auto invalid = contracts;
+    invalid[0].lot = 0;
+    result = trials({a, b}, {}, 1, 0, 0, nullptr, invalid);
+    CHECK(result.portfolio_unavailable);
+    CHECK_FALSE(result.comparison.empty());
+    CHECK_THROWS(trials({a}, {}, 1, 0, 0, nullptr, contracts));
+}
 TEST_CASE("Known corporate events compensate dividend and split but reject late or duplicate data") {
     History b = {{100, 200, 100, 100, 100, 100}, {200, 300, 49, 49, 49, 49}, {300, 400, 50, 50, 50, 50}};
     Action event{200, 150, 2, 2};

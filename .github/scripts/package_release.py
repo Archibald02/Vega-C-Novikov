@@ -8,14 +8,19 @@ import re
 import stat
 import zipfile
 
-REQUIRED = {"VERSION.json", "quant_price_live.exe", "START_QUANT_PRICE_LIVE.cmd",
-            "WORKBENCH_GUIDE_RU.md", "WORKBENCH_GUIDE.html", "RELEASE_NOTES_RU.md",
-            "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll",
-            "Qt6WebSockets.dll", "platforms/qwindows.dll", "platforms/qoffscreen.dll",
-            "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll",
-            "docs/defense/example.qpl.json", "docs/defense/example.qps.json",
-            "docs/defense/REPORT_RU.md", "docs/defense/report.html", "docs/defense/result.json",
-            "docs/defense/protocol.json", "docs/defense/verification.txt"}
+REQUIRED = {
+    "VERSION.json", "README.md", "LICENSE",
+    "quant_price_live.exe", "quant_holdout.exe", "START_QUANT_PRICE_LIVE.cmd",
+    "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll",
+    "Qt6WebSockets.dll", "platforms/qwindows.dll", "platforms/qoffscreen.dll",
+    "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll",
+    "START_HERE.html", "WORKBENCH_GUIDE_RU.md", "WORKBENCH_GUIDE.html",
+    "RELEASE_NOTES_RU.md",
+    "docs/defense/example.qpl.json", "docs/defense/example.qps.json",
+    "docs/defense/FORMAT.md", "docs/defense/example.sma", "docs/defense/export_cli_input.py",
+    "docs/defense/REPORT_RU.md", "docs/defense/report.html", "docs/defense/result.json",
+    "docs/defense/protocol.json", "docs/defense/verification.txt",
+}
 
 
 def require(condition, message):
@@ -61,7 +66,8 @@ def verify(names, read, digest, expected_commit, expected_version):
     metadata = json.loads(read("VERSION.json").decode("utf-8-sig"))
     require(metadata["commit"] == expected_commit and metadata["version"] == expected_version
             and metadata["platform"] == "Windows x64", "Wrong build manifest")
-    require(read("quant_price_live.exe")[:2] == b"MZ", "Missing Windows executable")
+    for executable in ("quant_price_live.exe", "quant_holdout.exe"):
+        require(read(executable)[:2] == b"MZ", "Invalid Windows executable: " + executable)
     return metadata
 
 

@@ -43,6 +43,11 @@ jobs:
         continue-on-error: true
         timeout-minutes: 4
         run: python3 tools/moex_study.py build/quant_holdout
+      - name: Check the same official history from the Windows runner
+        if: runner.os == 'Windows' && github.event_name == 'push' && startsWith(github.event.head_commit.message, '[study] ')
+        continue-on-error: true
+        timeout-minutes: 4
+        run: python tools/moex_study.py build/Release/quant_holdout.exe
       - name: Save failed GUI diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

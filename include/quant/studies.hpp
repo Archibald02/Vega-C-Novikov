@@ -40,7 +40,7 @@ struct Allocation {
     double mean = 0, sigma = 0;
 };
 struct Markets {
-    std::size_t observations = 0;
+    std::size_t observations = 0, pair_observations = 0;
     double alpha = unavailable(), beta = unavailable(), eg = unavailable(), critical = unavailable(),
            hedge = unavailable();
     Series rolling, spread, pair_equity;
@@ -49,8 +49,10 @@ struct Markets {
     Allocation parity;
 };
 /** Long-only mean/variance frontier and equal risk budgets on exactly matched simple returns.
+ * Regression and pairs use only asset 0 and the selected peer, regardless of gaps in other assets.
  * Pair hedge fixed on the first 60% of shared observations, executed at subsequent opens. */
-Markets markets(const Universe &assets, int window, double cost, const std::atomic<bool> *cancel = nullptr);
+Markets markets(const Universe &assets, int window, double cost, const std::atomic<bool> *cancel = nullptr,
+                std::size_t peer = 1);
 struct Action {
     std::int64_t effective, known;
     double cash_per_old_share = 0, shares_per_old_share = 1;
@@ -62,7 +64,13 @@ struct Scenario {
     Series equity;
     Metrics metrics;
 };
+struct Contract {
+    std::string symbol;
+    std::int64_t lot = 1;
+    double tick = 0;
+};
 struct Trials {
+    bool portfolio_unavailable = false;
     std::vector<Scenario> comparison;
     Matrix grid;
     std::vector<int> fast, slow;
@@ -73,6 +81,6 @@ struct Trials {
     int excluded = 0;
 };
 /** Research-only overlays on a copy of the original config. Existing projects keep their model. */
-Trials trials(const Universe &assets, SimConfig config, int stages, double trailing, int omit,
-              const std::atomic<bool> *cancel = nullptr);
+Trials trials(const Universe &assets, const SimConfig &config, int stages, double trailing, int omit,
+              const std::atomic<bool> *cancel = nullptr, const std::vector<Contract> &contracts = {});
 } // namespace quant::study

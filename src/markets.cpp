@@ -205,9 +205,10 @@ void pairs(const Universe &paired, double cost, Markets &out) {
     }
 }
 } // namespace
-Markets markets(const Universe &assets, int window, double cost, const std::atomic<bool> *cancel) {
-    if (assets.size() < 2 || assets.size() > 6 || window < 3 || window > 500 || !std::isfinite(cost) ||
-        cost < 0 || cost > .2)
+Markets markets(const Universe &assets, int window, double cost, const std::atomic<bool> *cancel,
+                std::size_t peer) {
+    if (peer == 0 || peer >= assets.size() || assets.size() < 2 || assets.size() > 6 || window < 3 ||
+        window > 500 || !std::isfinite(cost) || cost < 0 || cost > .2)
         throw std::invalid_argument("Invalid aligned market request");
     using Key = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::int64_t>;
     std::vector<std::map<Key, std::size_t>> indices(assets.size());
@@ -219,26 +220,36 @@ Markets markets(const Universe &assets, int window, double cost, const std::atom
     }
     Matrix returns(assets.size());
     Universe paired(2);
+    Matrix matched(2);
     for (const auto &item : indices.front()) {
         if (cancel && cancel->load())
             throw std::runtime_error("Cancelled");
         const auto &key = item.first;
+        if (indices[peer].count(key)) {
+            for (std::size_t k = 0; k < 2; ++k) {
+                const auto j = k ? peer : 0;
+                const auto i = indices[j].at(key);
+                paired[k].push_back(assets[j][i]);
+                matched[k].push_back(assets[j][i].close / assets[j][i - 1].close - 1);
+            }
+        }
         if (!std::all_of(indices.begin(), indices.end(), [&](const auto &index) { return index.count(key); }))
             continue;
         for (std::size_t k = 0; k < assets.size(); ++k) {
             const auto i = indices[k].at(key);
             const auto &bars = assets[k];
             returns[k].push_back(bars[i].close / bars[i - 1].close - 1);
-            if (k < 2)
-                paired[k].push_back(bars[i]);
         }
     }
     Markets out;
     out.observations = returns[0].size();
-    if (out.observations < 3)
+    if (out.observations >= 3)
+        allocations(returns, out);
+    out.pair_observations = matched[0].size();
+    if (out.pair_observations < 3)
         return out;
-    const auto &a = returns[0];
-    const auto &b = returns[1];
+    const auto &a = matched[0];
+    const auto &b = matched[1];
     if (covariance(b, b) > 1e-18) {
         out.beta = covariance(a, b) / covariance(b, b);
         out.alpha = average(a) - out.beta * average(b);
@@ -248,7 +259,6 @@ Markets markets(const Universe &assets, int window, double cost, const std::atom
         const double denom = std::sqrt(covariance(first, first) * covariance(second, second));
         out.rolling.push_back(denom > 0 ? covariance(first, second) / denom : unavailable());
     }
-    allocations(returns, out);
     pairs(paired, cost, out);
     return out;
 }

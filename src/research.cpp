@@ -603,7 +603,8 @@ void PaperEngine::entry(const Bar &b) {
         const double risk_budget = std::max(0.0, equity * config_.risk_per_trade - 2 * config_.fixed_fee);
         lots = std::min(lots, std::floor(static_cast<long double>(risk_budget) / (unit_risk * config_.lot)));
     }
-    lots = std::min(lots, static_cast<long double>(1000000000 / config_.lot));
+    const auto maximum_lots = 1000000000 / config_.lot;
+    lots = std::min(lots, static_cast<long double>(maximum_lots));
     std::int64_t qty = static_cast<std::int64_t>(lots) * config_.lot;
     const auto requested = qty;
     if (config_.participation > 0)
@@ -885,8 +886,9 @@ void PaperEngine::advance(const Bar &b, const Features *cached) {
                config_.partial_target_fraction > 0 &&
                b.close >= entry_price_ * (1 + config_.partial_target_fraction * (1 + completed_stages_))) {
         partial_complete_ = true;
+        const auto open_lots = units_ / config_.lot;
         const auto lots = static_cast<std::int64_t>(
-            std::floor((units_ / config_.lot) * config_.partial_exit_fraction + 1e-12));
+            std::floor(open_lots * config_.partial_exit_fraction + 1e-12));
         partial_remaining_ = std::min(lots * config_.lot, units_ - config_.lot);
         if (partial_remaining_ > 0) {
             partial_wait_ = config_.signal_delay;

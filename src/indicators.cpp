@@ -46,7 +46,8 @@ PositionSize size_long_position(double capital, double risk_percent, double entr
     const long double cash_limit = std::floor(static_cast<long double>(capital)/entry/lot);
     const long double risk_limit = std::floor(static_cast<long double>(capital)*(risk_percent/100)/(entry-stop)/lot);
     const auto count = std::min(cash_limit,risk_limit);
-    if (count > static_cast<long double>(std::numeric_limits<std::size_t>::max()/lot)) throw std::overflow_error("Position too large");
+    const auto maximum_lots = std::numeric_limits<std::size_t>::max()/lot;
+    if (count > static_cast<long double>(maximum_lots)) throw std::overflow_error("Position too large");
     PositionSize r; r.lots = static_cast<std::size_t>(count); r.units = r.lots*lot;
     r.cost = r.units*entry; r.risk = r.units*(entry-stop); r.reward = r.units*(target-entry); r.reward_risk = (target-entry)/(entry-stop);
     return r;

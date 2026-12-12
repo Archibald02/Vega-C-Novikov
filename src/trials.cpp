@@ -63,7 +63,8 @@ std::vector<std::int64_t> winners(const SimResult &full, int limit) {
             skip.push_back(item.second);
     return skip;
 }
-Series transfer(const Universe &assets, const SimConfig &config, const std::atomic<bool> *cancel) {
+Series transfer(const Universe &assets, const SimConfig &config, const std::atomic<bool> *cancel,
+                const std::vector<Contract> &contracts) {
     PortfolioConfig pc;
     pc.allow_expressions = true;
     pc.initial_cash = config.initial_cash;
@@ -77,21 +78,31 @@ Series transfer(const Universe &assets, const SimConfig &config, const std::atom
     for (const auto &bars : assets) {
         PortfolioAsset a;
         a.symbol = std::to_string(basket.size() + 1);
-        a.weight = pc.max_invested / assets.size();
+        if (!contracts.empty()) {
+            const auto &contract = contracts.at(basket.size());
+            a.symbol = contract.symbol;
+            a.lot = contract.lot;
+            a.tick_size = contract.tick;
+        } else if (basket.empty()) {
+            a.lot = config.lot;
+            a.tick_size = config.tick_size;
+        }
+        a.weight = std::min(config.allocation, pc.max_invested / assets.size());
         a.bars = bars;
         a.strategy = config.strategy;
         a.use_rules = true;
-        basket.push_back(a);
+        basket.push_back(std::move(a));
     }
     if (portfolio_schedule(basket).frames.empty())
         return {};
     return portfolio_backtest(basket, pc, cancel).equity;
 }
 } // namespace
-Trials trials(const Universe &assets, SimConfig config, int stages, double trailing, int omit,
-              const std::atomic<bool> *cancel) {
-    if (assets.empty() || assets.size() > 6 || stages < 1 || stages > 4 || !std::isfinite(trailing) ||
-        trailing < 0 || trailing >= 1 || omit < 0 || omit > 10)
+Trials trials(const Universe &assets, const SimConfig &config, int stages, double trailing, int omit,
+              const std::atomic<bool> *cancel, const std::vector<Contract> &contracts) {
+    if ((!contracts.empty() && contracts.size() != assets.size()) || assets.empty() || assets.size() > 6 ||
+        stages < 1 || stages > 4 || !std::isfinite(trailing) || trailing < 0 || trailing >= 1 || omit < 0 ||
+        omit > 10)
         throw std::invalid_argument("Invalid trial");
     for (const auto &bars : assets)
         validate_bars(bars);
@@ -152,8 +163,14 @@ Trials trials(const Universe &assets, SimConfig config, int stages, double trail
     }
     for (int j = 0; j < 3; ++j)
         out.regimes[j] = out.regime_counts[j] ? out.regimes[j] - 1 : unavailable();
-    if (assets.size() > 1)
-        out.portfolio = transfer(assets, config, cancel);
+    if (assets.size() > 1) {
+        try {
+            out.portfolio = transfer(assets, config, cancel, contracts);
+            out.portfolio_unavailable = out.portfolio.empty();
+        } catch (const std::invalid_argument &) {
+            out.portfolio_unavailable = true;
+        }
+    }
     // Isolated teaching example: causal and deliberately impossible trading on the same artificial paths.
     double previous = 0;
     out.honest = {100};

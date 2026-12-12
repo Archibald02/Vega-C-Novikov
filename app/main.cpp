@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
             auto *dialog = panel.findChild<QDialog *>("studyStudio");
             if (!dialog || !dialog->property("studioReady").toBool()) return;
             auto *navigation = dialog->findChild<QListWidget *>("studioNav");
-            if (!navigation || navigation->count() < 13) { app.exit(1); return; }
+            if (!navigation || navigation->count() < 15) { app.exit(1); return; }
             if (page < navigation->count()) {
                 navigation->setCurrentRow(page);
                 const int option = args.indexOf("--studio-shots");
@@ -59,6 +59,22 @@ int main(int argc, char **argv) {
                 }
                 ++page;
             } else {
+                auto *run = dialog->findChild<QPushButton *>("runStudy");
+                auto *score = dialog->findChild<QComboBox *>("studioScore");
+                if (!run || !score) { app.exit(1); return; }
+                if (page == navigation->count()) {
+                    ++page;
+                    run->click();
+                    return;
+                }
+                if (page == navigation->count()+1) {
+                    if (dialog->property("studioReused").toInt() != 3) { app.exit(1); return; }
+                    ++page;
+                    score->setCurrentIndex(1);
+                    run->click();
+                    return;
+                }
+                if (dialog->property("studioReused").toInt() != 2) { app.exit(1); return; }
                 timer.stop();
                 panel.clear_private_state();
                 app.exit(dialog->isVisible() ? 1 : 0);
