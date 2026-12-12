@@ -49,6 +49,18 @@ if ! has_asset "$CHECKSUM"; then
 fi
 gh release download "$TAG" --repo "$GH_REPO" --pattern "$CHECKSUM" --dir release-verify
 (cd release-verify && sha256sum --check "$CHECKSUM")
+SETUP="QuantPriceLive-$VERSION-Setup-x64.exe"
+gh run download "$GITHUB_RUN_ID" --repo "$GH_REPO" --name QuantPriceLive-Setup-x64 --dir release-setup
+(cd release-setup && sha256sum --check "$SETUP.sha256")
+for file in "$SETUP" "$SETUP.sha256"; do
+    if ! has_asset "$file"; then
+        [[ "$IS_DRAFT" == true ]] || { echo "Published release cannot be modified."; exit 1; }
+        gh release upload "$TAG" "release-setup/$file" --repo "$GH_REPO"
+    fi
+    gh release download "$TAG" --repo "$GH_REPO" --pattern "$file" --dir release-verify
+    cmp "release-setup/$file" "release-verify/$file"
+done
+(cd release-verify && sha256sum --check "$SETUP.sha256")
 MAIN_SHA=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
 [[ "$MAIN_SHA" == "$GITHUB_SHA" ]] || { echo "main moved while preparing the draft; publication stopped."; exit 1; }
 if [[ "$IS_DRAFT" == true ]]; then

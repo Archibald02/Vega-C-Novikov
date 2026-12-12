@@ -120,7 +120,7 @@ jobs:
           $exe = (Resolve-Path dist/quant_price_live.exe).Path
           $stdout = Join-Path $env:RUNNER_TEMP 'packaged-gui-stdout.log'
           $stderr = Join-Path $env:RUNNER_TEMP 'packaged-gui-stderr.log'
-          foreach ($check in @('--visuals-test','--privacy-test','--lab-test')) {
+          foreach ($check in @('--visuals-test','--privacy-test','--lab-test','--studio-test')) {
           $process = Start-Process -FilePath $exe -ArgumentList $check -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           $finished = $process.WaitForExit(60000)
           Get-Content $stdout -ErrorAction SilentlyContinue
@@ -134,6 +134,18 @@ jobs:
         timeout-minutes: 4
         shell: pwsh
         run: ./.github/scripts/check_defense_package.ps1
+      - name: Install, compare files, launch offline and uninstall Windows package
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./.github/scripts/check_installer.ps1
+      - name: Upload verified per-user installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuantPriceLive-Setup-x64
+          path: release-output/QuantPriceLive-*-Setup-x64.exe*
+          if-no-files-found: error
       - name: Upload verified Windows ZIP
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7
@@ -155,11 +167,38 @@ jobs:
           name: QuantPriceLive-Windows-x64
           path: dist/
           if-no-files-found: error
+  quality:
+    name: Core coverage and static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install coverage reporter
+        run: python3 -m pip install gcovr==8.9
+      - name: Instrument the C++ core
+        run: |
+          cmake -S . -B quality -DCMAKE_BUILD_TYPE=Debug -DBUILD_GUI=OFF -DBUILD_BENCHMARKS=OFF -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build quality --parallel 2
+          ctest --test-dir quality --output-on-failure
+      - name: Coverage report for the numerical core
+        run: |
+          mkdir -p checks
+          python3 -m gcovr -r . --filter src/ --filter include/ quality --html-details checks/coverage.html --print-summary --fail-under-line 65
+      - name: Static analysis of the numerical library
+        run: |
+          set -o pipefail
+          clang-tidy -p quality --checks='-*,bugprone-use-after-move,bugprone-infinite-loop,bugprone-integer-division,performance-unnecessary-value-param' --warnings-as-errors='bugprone-use-after-move,bugprone-infinite-loop' src/*.cpp 2>&1 | tee checks/clang-tidy.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-quality
+          path: checks/
+          if-no-files-found: error
   documentation:
     permissions:
       contents: read
       pages: write
-    needs: build
+    needs: [build, quality]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -205,7 +244,7 @@ jobs:
   release:
     name: Publish verified Windows release
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[release] ')))
-    needs: [build, documentation, deploy]
+    needs: [build, quality, documentation, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
