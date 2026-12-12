@@ -18,6 +18,7 @@ struct PortfolioConfig {
     double max_weight = .4, max_invested = .8, group_limit = 0;
     double max_drawdown = .2, daily_loss = .05;
     int rebalance_every = 20;
+    bool allow_expressions = false; // Opt in only for in-memory studio runs.
     int manual_stop_after = 0; // one-based closed-bar count; zero disables
 };
 struct PortfolioEvent {

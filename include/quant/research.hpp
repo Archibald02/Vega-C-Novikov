@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 namespace quant {
+namespace study { class TrialRunner; }
 /** Closed OHLCV bar. Time is UTC milliseconds, interval boundaries supplied by caller. */
 struct Bar {
     std::int64_t time = 0, end = 0;
@@ -209,6 +210,12 @@ class PaperEngine {
     SimResult result() const;
 
   private:
+    friend class study::TrialRunner;
+    void advance(const Bar &bar, const Features *cached);
+    // Private research overlays. Projects and paper accounts always use the original defaults.
+    int stages_ = 1, completed_stages_ = 0;
+    double trailing_ = 0, highest_closed_ = 0;
+    std::vector<std::int64_t> skip_entries_;
     void entry(const Bar &bar);
     void exit(const Bar &bar, double price, const std::string &reason, bool unlimited = false,
               std::int64_t planned_slice = 0);

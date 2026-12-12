@@ -34,6 +34,11 @@ jobs:
         run: cmake --build build --config Release --parallel 2
       - name: Formula, network/privacy, visual GUI and bounded history tests
         run: ctest --test-dir build -C Release --output-on-failure --verbose
+      - name: Optional historical MOEX study on explicit study push
+        if: runner.os == 'Linux' && github.event_name == 'push' && startsWith(github.event.head_commit.message, '[study] ')
+        continue-on-error: true
+        timeout-minutes: 4
+        run: python3 tools/moex_study.py build/quant_holdout
       - name: Save failed GUI diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

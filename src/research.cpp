@@ -580,6 +580,8 @@ void PaperEngine::log(const Bar &b, std::int64_t qty, double price, const std::s
 }
 void PaperEngine::entry(const Bar &b) {
     pending_entry_ = false;
+    if (std::find(skip_entries_.begin(), skip_entries_.end(), b.time) != skip_entries_.end())
+        return;
     if (units_ || halted_ || session_halted_ || cooldown_remaining_ > 0 ||
         entries_today_ >= config_.max_entries_per_day)
         return;
@@ -628,6 +630,8 @@ void PaperEngine::entry(const Bar &b) {
     partial_complete_ = false;
     held_bars_ = 0;
     entry_streak_ = exit_streak_ = 0;
+    completed_stages_ = 0;
+    highest_closed_ = 0;
     entry_price_ = price;
     cost_basis_ = notional + fee;
     trade_profit_ = 0;
@@ -697,7 +701,7 @@ void PaperEngine::exit(const Bar &b, double raw, const std::string &reason, bool
         partial_remaining_ -= qty;
         partial_wait_ = 0;
         if (partial_remaining_ == 0)
-            partial_complete_ = true;
+            partial_complete_ = ++completed_stages_ >= stages_;
     } else
         pending_exit_ = units_ > 0;
     if (!partial && pending_exit_)
@@ -756,7 +760,8 @@ void PaperEngine::mark(const Bar &b) {
         result_.start_time = b.time;
     result_.times.push_back(b.end);
 }
-void PaperEngine::step(const Bar &b) {
+void PaperEngine::step(const Bar &b) { advance(b, nullptr); }
+void PaperEngine::advance(const Bar &b, const Features *cached) {
     if (finished_)
         throw std::logic_error("Finished engine");
     if (result_.times.size() >= 5000)
@@ -790,9 +795,10 @@ void PaperEngine::step(const Bar &b) {
                           : "SELL: previous closed-bar exit; next open");
     if (pending_entry_ && !units_ && entry_wait_-- <= 0)
         entry(b);
+    const double fixed = config_.stop_fraction > 0 ? entry_price_ * (1 - config_.stop_fraction) : 0;
+    const double stop = std::max(fixed, trailing_ > 0 ? highest_closed_ * (1 - trailing_) : 0.);
     if (units_ && partial_remaining_ > 0 && !pending_exit_ && !halted_ && !session_halted_) {
-        const bool stop_gap =
-            config_.stop_fraction > 0 && b.open <= entry_price_ * (1 - config_.stop_fraction);
+        const bool stop_gap = stop > 0 && b.open <= stop;
         const bool target_gap =
             config_.target_fraction > 0 && b.open >= entry_price_ * (1 + config_.target_fraction);
         if (!stop_gap && !target_gap && partial_wait_-- <= 0)
@@ -800,11 +806,10 @@ void PaperEngine::step(const Bar &b) {
                  partial_remaining_);
     }
     if (units_) {
-        const double stop = entry_price_ * (1 - config_.stop_fraction),
-                     target = entry_price_ * (1 + config_.target_fraction);
-        const bool sl = config_.stop_fraction > 0 && b.low <= stop,
+        const double target = entry_price_ * (1 + config_.target_fraction);
+        const bool sl = stop > 0 && b.low <= stop,
                    tp = config_.target_fraction > 0 && b.high >= target;
-        if (config_.stop_fraction > 0 && b.open <= stop)
+        if (stop > 0 && b.open <= stop)
             exit(b, b.open, "stop gap: opening price");
         else if (config_.target_fraction > 0 && b.open >= target)
             exit(b, b.open, "target gap: market trigger at open");
@@ -818,7 +823,9 @@ void PaperEngine::step(const Bar &b) {
             exit(b, target, "target touched: market-trigger model");
     }
     previous_ = current_;
-    current_ = features_.push(b);
+    if (units_)
+        highest_closed_ = std::max(highest_closed_, b.close);
+    current_ = cached ? *cached : features_.push(b);
     if (higher_)
         higher_->push(b);
     last_ = b;
@@ -876,7 +883,7 @@ void PaperEngine::step(const Bar &b) {
             partial_complete_ = true;
     } else if (units_ && !partial_complete_ && partial_remaining_ == 0 &&
                config_.partial_target_fraction > 0 &&
-               b.close >= entry_price_ * (1 + config_.partial_target_fraction)) {
+               b.close >= entry_price_ * (1 + config_.partial_target_fraction * (1 + completed_stages_))) {
         partial_complete_ = true;
         const auto lots = static_cast<std::int64_t>(
             std::floor((units_ / config_.lot) * config_.partial_exit_fraction + 1e-12));
