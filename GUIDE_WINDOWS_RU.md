@@ -1,6 +1,17 @@
-# Quant Price Live 6.5: запуск в Windows и сборка
+# Quant Price Live 7.0 для Windows
 
-**Версия 6.2:** полный маршрут работы и все 15 улучшений — [WORKBENCH_GUIDE_RU.md](WORKBENCH_GUIDE_RU.md), офлайн `WORKBENCH_GUIDE.html`. Распакуйте весь Windows-пакет и запустите `START_QUANT_PRICE_LIVE.cmd`. `VERSION.json` содержит commit, `SHA256SUMS.txt` — суммы файлов.
+## Быстрый старт
+
+В [последнем выпуске для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest) выберите установщик для текущего пользователя или распакуйте ZIP целиком в отдельную папку и откройте `quant_price_live.exe`. В PowerShell команда `Get-FileHash .\QuantPriceLive-7.0.0-Windows-x64.zip -Algorithm SHA256` выводит контрольную сумму архива. Для установщика подставьте его имя. Сравните результат с соответствующим файлом .sha256.
+
+Выберите **ДЕМО студии → Маршрут для новичка** для изучения виртуальных сделок. Кнопка **Пример для защиты** повторяет фиксированный опыт в отдельном окне. Для собственных закрытых свечей выберите **Исследование**, проверьте данные и запустите расчёт. Кнопка **Студия** использует тот же доступный интервал. Неоткрытый резерв скрыт.
+
+[Руководство по студии](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md) · [Видеопрактикум](https://archibald02.github.io/Vega-C-Novikov/lab/site/) · [Формулы](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/models.md)
+
+Ниже сохранены инструкции по отдельным модулям. Номера в подзаголовках показывают, в каком выпуске появилась функция.
+
+
+
 
 
 ## Лаборатория

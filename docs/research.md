@@ -1,8 +1,10 @@
 # Тесты и исследования Quant Price Live
 
+[Студия](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md) · [Расчётные модели](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/models.md) · [Замеры ресурсов](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/performance/README.md) · [Протокол MOEX](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/market-study.md)
+
 ## Что проверяет сборка
 
-Полный CTest состоит из 21 группы. Численные тесты сверяют формулы и сделки с эталонами. Тесты HTTP используют локальный сервер, поэтому им требуется доступ к localhost. GUI-сценарии проверяют ход расчёта, повтор снимков и экспорт. В сборке без Qt выполняются пять групп, в том числе сравнение консольных результатов со снимком и проверка повреждённого входа. Версия архива и состав DLL проверяются отдельно. [Описание проверок и эталонов](../VERIFICATION.md) · [GitHub Actions](https://github.com/Archibald02/Vega-C-Novikov/actions)
+Полный CTest состоит из 22 групп. Численные тесты сверяют формулы и сделки с эталонами. Тесты HTTP используют локальный сервер, поэтому им требуется доступ к localhost. GUI-сценарии проверяют ход расчёта, повтор снимков и экспорт. В сборке без Qt выполняются пять групп, в том числе сравнение консольных результатов со снимком и проверка повреждённого входа. Версия архива и состав DLL проверяются отдельно. [Описание проверок и эталонов](../VERIFICATION.md) · [GitHub Actions](https://github.com/Archibald02/Vega-C-Novikov/actions)
 
 После сборки выполните команды из корня репозитория.
 

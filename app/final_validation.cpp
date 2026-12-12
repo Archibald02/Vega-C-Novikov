@@ -113,6 +113,13 @@ bool ResearchPanel::holdout_self_test() {
     return true;
 }
 
+bool ResearchPanel::start_defense_demo(const QString &project) {
+    if (!open_project(project) || !synthetic_ || !holdout_open_->isEnabled())
+        return false;
+    navigate_to(5, true);
+    holdout_open_->click();
+    return true;
+}
 bool ResearchPanel::defense_package_test(const QString &directory, const QString &pdf_path) {
     const QDir files(directory);
     QFile expected(files.filePath("result.json"));
@@ -120,11 +127,10 @@ bool ResearchPanel::defense_package_test(const QString &directory, const QString
         return false;
     const auto facts = QJsonDocument::fromJson(expected.readAll()).object();
     if (!facts["synthetic"].toBool() || facts["symbol"] != "DEMO" ||
-        !open_project(files.filePath("example.qpl.json")) || !synthetic_ || !holdout_open_->isEnabled()) {
+        !start_defense_demo(files.filePath("example.qpl.json"))) {
         qWarning("Defense test: cannot open the bundled DEMO project");
         return false;
     }
-    holdout_open_->click();
     if (!wait_finished(worker_) || !result_current_ || !last_result_.has_holdout ||
         holdout_table_->rowCount() != 2 || !holdout_status_->text().startsWith(QStringLiteral("ПОВТОРНЫЙ"))) {
         qWarning("Defense test: final table unavailable: %s", qPrintable(holdout_status_->text()));

@@ -1,6 +1,11 @@
 #include "main_window.hpp"
 #include "ui_helpers.hpp"
 #include <QFrame>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QScrollArea>
 #include <QHBoxLayout>
 #include <QGridLayout>
 #include <QVBoxLayout>
@@ -53,6 +58,31 @@ QWidget *MainWindow::home_panel() {
     steps->addWidget(ui::paragraph(QStringLiteral("1. Откроете историю цен")));
     steps->addWidget(ui::paragraph(QStringLiteral("2. Проверите правила на этой истории")));
     steps->addWidget(ui::paragraph(QStringLiteral("3. Посмотрите доходность и риск")));
+    const auto project = QCoreApplication::applicationDirPath() + "/docs/defense/example.qpl.json";
+    if (QFileInfo::exists(project)) {
+        auto *defense = new QPushButton(QStringLiteral("Пример для защиты"));
+        defense->setToolTip(QStringLiteral("Открыть фиксированное ДЕМО и повторить финальную проверку"));
+        steps->addWidget(defense);
+        connect(defense, &QPushButton::clicked, this, [this, project] {
+            auto *dialog = new QDialog(this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->resize(1190, 810);
+            dialog->setWindowTitle(QStringLiteral("ДЕМО   ·   Пример для защиты"));
+            auto *layout = new QVBoxLayout(dialog);
+            auto *scroll = new QScrollArea;
+            auto *example = new ResearchPanel;
+            scroll->setWidgetResizable(true);
+            scroll->setWidget(example);
+            layout->addWidget(scroll);
+            if (!example->start_defense_demo(project)) {
+                dialog->deleteLater();
+                QMessageBox::warning(this, QStringLiteral("Пример недоступен"),
+                    QStringLiteral("Проверьте целостность папки docs/defense в комплекте приложения."));
+                return;
+            }
+            dialog->open();
+        });
+    }
     hero->addWidget(guide, 2);
     layout->addWidget(welcome);
 

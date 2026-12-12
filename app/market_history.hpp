@@ -27,6 +27,7 @@ struct HistorySetInfo {
     bool prepended = false, rechecked = false, archived = false, from_disk = false;
     quint64 base_revision = 0;
     int reused_bars = 0;
+    QVector<qint64> revised_times; // First eight changed OHLCV timestamps, RAM only.
 };
 struct HistoryDataset {
     HistorySetInfo info;

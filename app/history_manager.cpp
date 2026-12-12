@@ -396,6 +396,14 @@ void ResearchPanel::refresh_history_manager() {
         history_details_->setText(source + QStringLiteral(" · ") + age + "\n" + history_details_->text());
     } else
         history_details_->setText(QStringLiteral("Загрузите свечи MOEX или включите дисковый кэш."));
+    if (choice && !info.revised_times.isEmpty()) {
+        QStringList changes;
+        for (auto time : info.revised_times)
+            changes << QDateTime::fromMSecsSinceEpoch(time, QTimeZone("Europe/Moscow"))
+                           .toString("dd.MM.yyyy HH:mm");
+        history_details_->setText(history_details_->text() +
+            QStringLiteral("\nИзменившиеся свечи МСК (до 8 первых) — ") + changes.join(", "));
+    }
     if (choice && (info.extended || info.rechecked))
         history_details_->setText(
             history_details_->text() +
@@ -589,7 +597,8 @@ bool ResearchPanel::history_manager_test() {
     recheck_loop.exec();
     const auto repaired = temporary.loader_.current_info();
     if (temporary.loader_.busy() || requests != 4 || temporary.selected_bars().size() != 44 ||
-        !repaired.rechecked || repaired.changed != 1 || repaired.reused_bars != 39 ||
+        !repaired.rechecked || repaired.changed != 1 || repaired.revised_times.size() != 1 ||
+        repaired.reused_bars != 39 ||
         temporary.from_->date() != QDate(2023, 12, 1) || temporary.till_->date() != QDate(2024, 4, 1) ||
         !temporary.history_origins_.value("SBER").contains(QStringLiteral("участка")))
         return false;

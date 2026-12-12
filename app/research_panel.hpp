@@ -73,6 +73,8 @@ class ResearchPanel : public QWidget {
     bool holdout_self_test();
     /** Generate the explicitly synthetic, frozen defense example and its replay artifacts. */
     bool create_defense_example(const QString &directory);
+    /** Open a synthetic packaged project and request its final validation asynchronously. */
+    bool start_defense_demo(const QString &project);
     bool defense_package_test(const QString &directory, const QString &pdf_path);
     PortfolioInput portfolio_input() const;
     bool privacy_test();

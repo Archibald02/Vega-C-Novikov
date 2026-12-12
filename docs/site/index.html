@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quant Price Live • Практикум</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1420;--line:#28425b;--green:#68e6ca;--ink:#edf4fd}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Segoe UI",system-ui,sans-serif}
+main,nav,footer{max-width:1140px;margin:auto;padding:18px 24px}nav,.actions{display:flex;gap:15px;align-items:center;flex-wrap:wrap}nav{border-bottom:1px solid var(--line)}nav strong{margin-right:auto}
+a{color:var(--green);text-underline-offset:.25em}a:hover{color:white}h1{font-size:clamp(2.4rem,5vw,4rem);line-height:1.05;letter-spacing:-.04em;margin:.35em 0}h2{font-size:1.8rem;line-height:1.2;margin:0 0 18px}h3{margin:.3em 0}
+p,li,footer{color:#c0d0df}section{padding:42px 0;border-bottom:1px solid var(--line)}
+.hero,.two{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}.hero{grid-template-columns:1fr 1.15fr}
+small,.tag{font-weight:650;letter-spacing:.06em;color:var(--green)}
+img,video{display:block;width:100%;border-radius:14px;border:1px solid var(--line);background:#101e30}
+.btn,button{display:inline-block;padding:11px 16px;color:#e7f4ff;border:1px solid #34516c;border-radius:9px;background:#16293d;text-decoration:none;font:inherit;cursor:pointer}
+.btn.primary,button[aria-pressed=true]{background:var(--green);color:#072b26;border-color:var(--green);font-weight:650}
+button:hover{border-color:var(--green)}:focus-visible{outline:3px solid #fbc274;outline-offset:4px}
+.box{padding:20px;border:1px solid var(--line);border-radius:14px;background:#102033}
+.steps{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}.steps button{text-align:left}.steps button:last-child{grid-column:1/-1}
+#description{min-height:235px}#description a{display:inline-block;margin:.25rem .6rem .25rem 0}
+code{color:#ffd697;overflow-wrap:anywhere}details{border-top:1px solid var(--line);padding:12px}summary{cursor:pointer}
+@media(max-width:800px){.hero,.two{grid-template-columns:1fr}section{padding:28px 0}nav,main,footer{padding:15px}nav{font-size:15px}.btn,button{padding:10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<nav><strong>Quant Price Live</strong><a href="#start">Практикум</a><a href="#design">Архитектура</a><a href="#checks">Проверки</a><a href="https://github.com/Archibald02/Vega-C-Novikov">GitHub</a></nav>
+<main>
+<section class="hero">
+<div><small>ВЕРСИЯ 7.0 &nbsp; / &nbsp; C++17 + QT 6</small>
+<h1>Что стоит за сделкой?</h1>
+<p>Проследите путь от цены акции до решения стратегии. Проверьте, как меняется результат после комиссии, при падении рынка и без лучшей сделки.</p>
+<div class="actions"><a class="btn primary" href="https://github.com/Archibald02/Vega-C-Novikov/releases/latest">Скачать для Windows</a>
+<a class="btn" href="#start">Попробовать ДЕМО</a></div>
+<p>Windows 10/11 x64. Для ДЕМО интернет не нужен. Сделки только виртуальные.</p></div>
+<a href="../gallery/trades.png"><img src="../gallery/trades.png" alt="Исполнения на свечах и пояснение виртуальной продажи"></a>
+</section>
+<section class="two" id="start">
+<div>
+<h2>Три проверки на одном примере</h2>
+<p>В приложении откройте «ДЕМО студии» и включите «Маршрут для новичка». Отметьте свой ответ перед открытием подсказки.</p>
+<details><summary>1. Где сигнал, а где исполнение?</summary><p>Кликните по треугольнику. Сравните условие на закрытии с причиной исполнения. Обычный сигнал становится известен только после закрытия. Стоп мог сработать внутри свечи.</p></details>
+<details><summary>2. Зависит ли результат от одной сделки?</summary><p>На странице сравнения оставьте линии «Правила» и «Без лучших входов». Измените число пропускаемых прибыльных входов и пересчитайте. Меняется вся история счёта.</p></details>
+<details><summary>3. Как обнаружить подглядывание?</summary><p>В уроке о будущем одна линия никогда не снижается. Она использует доходность ещё не наступившего периода. Посмотрите, почему это невозможно воспроизвести.</p></details>
+<p><a href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md">Руководство по всем разделам</a></p>
+</div>
+<video controls muted playsinline preload="none" poster="../gallery/price.png" aria-label="Обзор тринадцати экранов студии без звука" src="../gallery/studio.mp4"></video>
+</section>
+<section id="design">
+<h2>Архитектура приложения</h2>
+<p>Выберите модуль, чтобы увидеть его входы, ограничения и проверки.</p>
+<div class="two"><div class="steps" id="modules">
+<button aria-pressed="true">01 · Свечи MOEX</button><button aria-pressed="false">02 · ДЕМО</button>
+<button aria-pressed="false">03 · Проверка данных</button><button aria-pressed="false">04 · Признаки</button>
+<button aria-pressed="false">05 · Стратегия</button><button aria-pressed="false">06 · Студия</button>
+<button aria-pressed="false">07 · Повтор результата</button></div>
+<article class="box" id="description" aria-live="polite"><h3>Свечи MOEX</h3><p>Публичные OHLCV загружаются в фоне. Неполная свеча не участвует в расчёте. Котировки могут запаздывать.</p>
+<a id="source" href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_history.cpp">Исходный код</a>
+<a id="test" href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/tests/test_network.cpp">Тесты</a></article></div>
+<p><a href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/uml.md">Три схемы UML</a> &nbsp; · &nbsp; <a href="https://archibald02.github.io/Vega-C-Novikov/">API в Doxygen</a> &nbsp; · &nbsp; <a href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/requirements.md">Все 19 требований</a></p>
+</section>
+<section class="two" id="checks">
+<div><h2>Повторите расчёт</h2>
+<p>После распаковки Windows ZIP откройте PowerShell в папке программы и выполните</p>
+<p class="box"><code>.\quant_holdout.exe docs/defense/example.sma</code></p>
+<p>На фиксированном ДЕМО после разрыва в пять свечей останется 91 наблюдение. Итог SMA 5/20 составит −6,67 %, удержания −9,42 %. Оба варианта убыточны.</p>
+<a href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/defense.md">Протокол опыта</a></div>
+<div><img src="../performance/scale.png" alt="Сравнение потребления CPU и памяти на 100–5000 свечах"><p>Память и время одного бэктеста на Linux. <a href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/performance/README.md">Методика измерений</a></p></div>
+</section>
+</main>
+<footer>Синтетическое ДЕМО, публичные данные MOEX с возможной задержкой. Все расчёты предназначены для обучения. <a href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/PRIVACY.md">Приватность</a></footer>
+<script>
+const modules=[
+["Публичные OHLCV загружаются в фоне. Неполная свеча не участвует в расчёте. Котировки могут запаздывать.","app/market_history.cpp","tests/test_network.cpp"],
+["Генератор создаёт три синтетических ряда. На главной странице можно сразу открыть студию, сохранив своё текущее исследование.","app/research_panel.cpp","app/main.cpp"],
+["Ядро проверяет хронологию и границы OHLC. При сравнении активов должны совпадать обе границы обеих соседних свечей.","src/research.cpp","tests/test_research.cpp"],
+["Признаки по закрытым свечам рассчитываются последовательно. Нерегулярные обновления LAST обрабатываются отдельно.","src/indicators.cpp","tests/test_indicators.cpp"],
+["Сигнал замораживается на закрытии. Движок обрабатывает следующее открытие, издержки, заполнение заявки и ограничения риска.","src/research.cpp","tests/test_execution_timing.cpp"],
+["Неизменяемый снимок поступает в фоновый расчёт. Переиспользуются признаки одной выборки. Отмена запрещает публикацию частичного результата.","app/studio.cpp","tests/test_studies.cpp"],
+["Консоль читает фиксированный вход. Сравниваются одна стратегия и удержание на одном финальном периоде.","cli/holdout.cpp","tests/check_holdout_cli.py"]];
+const buttons=document.querySelectorAll("#modules button");
+buttons.forEach((button,i)=>button.onclick=()=>{
+ buttons.forEach(b=>b.setAttribute("aria-pressed",String(b===button)));
+ document.querySelector("#description h3").textContent=button.textContent.slice(5);
+ document.querySelector("#description p").textContent=modules[i][0];
+ ["source","test"].forEach((key,j)=>document.getElementById(key).href="https://github.com/Archibald02/Vega-C-Novikov/blob/main/"+modules[i][j+1])
+});
+</script>
+</html>

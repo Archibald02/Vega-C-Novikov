@@ -37,6 +37,11 @@ if(BUILD_GUI)
   endif()
   qt_add_executable(quant_price_live WIN32 app/main.cpp)
   target_link_libraries(quant_price_live PRIVATE live_widgets)
+  add_custom_command(TARGET quant_price_live POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:quant_price_live>/docs/defense"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/docs/defense/example.qpl.json"
+      "$<TARGET_FILE_DIR:quant_price_live>/docs/defense/example.qpl.json" VERBATIM)
 endif()
 if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)

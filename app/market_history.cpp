@@ -218,7 +218,11 @@ void MarketHistory::complete(const QString &symbol, int preset, const QString &k
                 ++info.added;
                 ++b;
             } else {
-                info.changed += !same(previous->bars[a], accumulated_[b]);
+                if (!same(previous->bars[a], accumulated_[b])) {
+                    ++info.changed;
+                    if (info.revised_times.size() < 8)
+                        info.revised_times.append(accumulated_[b].time_ms);
+                }
                 ++a;
                 ++b;
             }
