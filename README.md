@@ -1,7 +1,5 @@
 # Quant Price Live
 
-[Материалы для сдачи и маршрут защиты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/submission.md)
-
 [![Сборка и проверки](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/ci.yml) [![Выпуск](https://img.shields.io/github/v/release/Archibald02/Vega-C-Novikov)](https://github.com/Archibald02/Vega-C-Novikov/releases/latest)
 
 [Оглавление](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/README.md) · [План из 185 пунктов](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/roadmap.md) · [English](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/english.md)
