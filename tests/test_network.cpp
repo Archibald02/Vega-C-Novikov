@@ -103,6 +103,13 @@ TEST_CASE("Network diagnostics distinguish DNS, TLS and proxy errors") {
     CHECK(live::http_error_text(result).startsWith("DNS"));
     result.network_error = QNetworkReply::SslHandshakeFailedError;
     CHECK(live::http_error_text(result).startsWith("TLS"));
+    CHECK(live::http_error_text(result).contains("Qt 6"));
+    result.tls_errors = {QSslError::UnableToGetLocalIssuerCertificate};
+    CHECK(live::http_error_text(result).contains("цепочка"));
+    result.tls_errors.append(QSslError::CertificateExpired);
+    CHECK(live::http_error_text(result).contains("срока действия"));
+    result.tls_errors = {QSslError::HostNameMismatch};
+    CHECK(live::http_error_text(result).contains("имя сервера"));
     result.network_error = QNetworkReply::ProxyAuthenticationRequiredError;
     CHECK(live::http_error_text(result).contains(QString::number(int(result.network_error))));
 }

@@ -40,15 +40,35 @@ QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest requ
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     request.setRawHeader("Accept", "application/json");
     request.setRawHeader("User-Agent", "QuantPriceLive/4 educational");
+    // The ISS client polls small public responses. On Windows, disable HTTP/2 negotiation
+    // for this host to avoid involving ALPN when connecting through Schannel.
+#ifdef Q_OS_WIN
+    if (request.url().scheme() == QStringLiteral("https") &&
+        request.url().host() == QStringLiteral("iss.moex.com")) {
+        request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+    }
+#endif
     request.setTransferTimeout(0); // One explicit absolute deadline owns timeout classification.
     if (!body.isEmpty()) request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     const bool blocked = offline_mode();
     auto* reply = blocked ? static_cast<QNetworkReply *>(new OfflineReply(&network))
                           : body.isEmpty() ? network.get(request) : network.post(request, body);
     reply->setReadBufferSize(limits.bytes + 1);
-    struct State { QByteArray bytes; HttpResult::Error error = HttpResult::Error::None; };
+    struct State {
+        QByteArray bytes;
+        HttpResult::Error error = HttpResult::Error::None;
+        QList<QSslError::SslError> tls_errors;
+    };
     auto state = std::make_shared<State>();
     if (blocked) state->error = HttpResult::Error::Offline;
+    QObject::connect(reply, &QNetworkReply::sslErrors, reply, [state](const QList<QSslError>& errors) {
+        for (const auto& error : errors) {
+            const auto code = error.error();
+            if (code != QSslError::NoError && state->tls_errors.size() < 8 && !state->tls_errors.contains(code))
+                state->tls_errors.append(code);
+        }
+        // Qt rejects these errors through its normal certificate verification.
+    });
     auto consume = [reply, state, limits] {
         if (state->bytes.size() + reply->bytesAvailable() > limits.bytes) {
             state->error = HttpResult::Error::TooLarge;
@@ -75,6 +95,7 @@ QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest requ
         QObject::disconnect(cancelled);
         HttpResult result;
         result.network_error = reply->error();
+        result.tls_errors = state->tls_errors;
         result.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         bool numeric = false;
         int retry = reply->rawHeader("Retry-After").toInt(&numeric);
@@ -103,6 +124,41 @@ QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest requ
     });
     return reply;
 }
+namespace {
+QString tls_error_text(const QList<QSslError::SslError>& errors) {
+    for (const auto error : errors) {
+        switch (error) {
+        case QSslError::HostNameMismatch:
+            return QStringLiteral("TLS • имя сервера не совпадает с сертификатом (SSL %1).").arg(int(error));
+        case QSslError::CertificateExpired:
+        case QSslError::CertificateNotYetValid:
+            return QStringLiteral("TLS • сертификат вне срока действия. Проверьте дату и время Windows (SSL %1).").arg(int(error));
+        case QSslError::CertificateRevoked:
+            return QStringLiteral("TLS • сертификат отозван (SSL %1).").arg(int(error));
+        default:
+            break;
+        }
+    }
+    for (const auto error : errors) {
+        switch (error) {
+        case QSslError::UnableToGetIssuerCertificate:
+        case QSslError::UnableToGetLocalIssuerCertificate:
+        case QSslError::UnableToVerifyFirstCertificate:
+        case QSslError::SelfSignedCertificate:
+        case QSslError::SelfSignedCertificateInChain:
+        case QSslError::CertificateUntrusted:
+            return QStringLiteral("TLS • цепочка сертификатов не подтверждена (SSL %1).").arg(int(error));
+        case QSslError::NoSslSupport:
+            return QStringLiteral("TLS • в этой сборке недоступна поддержка TLS (SSL %1).").arg(int(error));
+        default:
+            break;
+        }
+    }
+    if (!errors.isEmpty())
+        return QStringLiteral("TLS • ошибка проверки сертификата (SSL %1).").arg(int(errors.front()));
+    return QStringLiteral("TLS • соединение оборвалось при согласовании, подробностей о сертификате нет (Qt 6).");
+}
+}
 QString http_error_text(const HttpResult& r) {
     if (r.status == 429) return QStringLiteral("HTTP 429 • превышен лимит запросов источника.");
     if (r.status == 401 || r.status == 403)
@@ -126,7 +182,7 @@ QString http_error_text(const HttpResult& r) {
         case QNetworkReply::HostNotFoundError:
             return QStringLiteral("DNS • не удалось найти адрес сервера (Qt %1).").arg(int(r.network_error));
         case QNetworkReply::SslHandshakeFailedError:
-            return QStringLiteral("TLS • не удалось установить защищённое соединение (Qt %1).").arg(int(r.network_error));
+            return tls_error_text(r.tls_errors);
         case QNetworkReply::ConnectionRefusedError:
             return QStringLiteral("Сервер отказал в соединении (Qt %1).").arg(int(r.network_error));
         case QNetworkReply::RemoteHostClosedError:
