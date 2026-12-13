@@ -109,6 +109,9 @@ jobs:
           Copy-Item README.md,RELEASE_NOTES_RU.md,GUIDE_WINDOWS_RU.md,START_HERE.html,THIRD_PARTY.md,PRIVACY.md,VERIFICATION.md,LAB_GUIDE_RU.md,LAB_GUIDE.html,WORKBENCH_GUIDE_RU.md,WORKBENCH_GUIDE.html,START_QUANT_PRICE_LIVE.cmd,LICENSE dist/
           Copy-Item licenses dist/licenses -Recurse
           Copy-Item docs dist/docs -Recurse
+          New-Item -ItemType Directory -Path dist/tools/lab -Force | Out-Null
+          Copy-Item tools/moex_study.py dist/tools/
+          Copy-Item tools/lab/* -Destination dist/tools/lab/ -Include *.py,*.R,*.txt,*.ipynb
           $version = (Get-Content build/app-version.txt -Raw -ErrorAction Stop).Trim()
           $manifest = @{ version = $version; commit = $env:GITHUB_SHA; platform = 'Windows x64'; qt = '6.8.3'; source = 'https://github.com/Archibald02/Vega-C-Novikov'; runtime = 'Microsoft Visual C++ CRT x64, app-local'; }
           $manifest | ConvertTo-Json | Set-Content -Encoding UTF8 dist/VERSION.json
@@ -176,6 +179,37 @@ jobs:
           name: QuantPriceLive-Windows-x64
           path: dist/
           if-no-files-found: error
+  science:
+    name: Offline econometrics, model validation and report exports
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/lab/requirements.txt
+      - name: Install optional scientific tools in an isolated runner
+        run: "python -m pip install --only-binary=:all: -r tools/lab/requirements.txt"
+      - name: Verify chronological split, numerical oracles and document round trips
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python -m unittest tools.lab.checks -v
+          python -m tools.lab --output lab-demo > /dev/null
+          (cd lab-demo && sha256sum -c SHA256SUMS.txt)
+          if ! command -v Rscript >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y r-base-core
+          fi
+          Rscript --vanilla tools/lab/oracle.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuantPriceLive-Lab-DEMO
+          path: lab-demo/
+          if-no-files-found: error
   quality:
     name: Core coverage and static checks
     runs-on: ubuntu-latest
@@ -207,7 +241,7 @@ jobs:
     permissions:
       contents: read
       pages: write
-    needs: [build, quality]
+    needs: [build, quality, science]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -219,6 +253,14 @@ jobs:
           doxygen Doxyfile
           mkdir -p build/docs/html/lab
           cp -R docs/site docs/gallery docs/performance build/docs/html/lab/
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-quality
+          path: build/docs/html/quality
+      - uses: actions/download-artifact@v4
+        with:
+          name: QuantPriceLive-Lab-DEMO
+          path: build/docs/html/lab/demo
       - name: Upload documentation for review
         uses: actions/upload-artifact@v4
         with:

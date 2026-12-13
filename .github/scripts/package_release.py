@@ -10,6 +10,8 @@ import zipfile
 
 REQUIRED = {
     "VERSION.json", "README.md", "LICENSE",
+    "tools/moex_study.py", "tools/lab/__main__.py", "tools/lab/data.py", "tools/lab/models.py",
+    "tools/lab/portfolio.py", "tools/lab/strategies.py", "tools/lab/report.py", "tools/lab/requirements.txt",
     "quant_price_live.exe", "quant_holdout.exe", "START_QUANT_PRICE_LIVE.cmd",
     "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll",
     "Qt6WebSockets.dll", "platforms/qwindows.dll", "platforms/qoffscreen.dll",
