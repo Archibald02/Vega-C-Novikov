@@ -42,7 +42,12 @@ void MarketFeed::stop() {
     emit status_changed(QStringLiteral("Отключено"));
 }
 void MarketFeed::start(const Config& config) {
-    stop(); config_ = config;
+    stop();
+    if (offline_mode() && config.mode != Mode::Demo) {
+        emit status_changed(QStringLiteral("Автономный режим. Доступно синтетическое ДЕМО."));
+        return;
+    }
+    config_ = config;
     try {
         const auto normalized = parse_symbols(config_.symbols.join(','));
         if (normalized != config_.symbols || config_.refresh_token.size() > 8192) throw std::invalid_argument("Config");

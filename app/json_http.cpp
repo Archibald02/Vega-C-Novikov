@@ -1,11 +1,33 @@
 #include "json_http.hpp"
 #include <QDateTime>
+#include <QCoreApplication>
 #include <QJsonParseError>
 #include <QPointer>
 #include <QTimer>
 #include <algorithm>
 #include <memory>
 namespace live {
+bool offline_mode() {
+    return QCoreApplication::instance() && QCoreApplication::instance()->property("qplOffline").toBool();
+}
+namespace {
+class OfflineReply final : public QNetworkReply {
+public:
+    explicit OfflineReply(QObject *owner) : QNetworkReply(owner) {
+        QTimer::singleShot(0, this, [this] { finish(ContentAccessDenied); });
+    }
+    void abort() override { finish(OperationCanceledError); }
+protected:
+    qint64 readData(char *, qint64) override { return -1; }
+private:
+    void finish(NetworkError error) {
+        if (isFinished()) return;
+        setError(error, QStringLiteral("Offline"));
+        setFinished(true);
+        emit finished();
+    }
+};
+}
 QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest request,
     QObject* context, std::function<void(HttpResult)> completed,
     const QByteArray& body, HttpLimits limits) {
@@ -20,10 +42,13 @@ QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest requ
     request.setRawHeader("User-Agent", "QuantPriceLive/4 educational");
     request.setTransferTimeout(0); // One explicit absolute deadline owns timeout classification.
     if (!body.isEmpty()) request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    auto* reply = body.isEmpty() ? network.get(request) : network.post(request, body);
+    const bool blocked = offline_mode();
+    auto* reply = blocked ? static_cast<QNetworkReply *>(new OfflineReply(&network))
+                          : body.isEmpty() ? network.get(request) : network.post(request, body);
     reply->setReadBufferSize(limits.bytes + 1);
     struct State { QByteArray bytes; HttpResult::Error error = HttpResult::Error::None; };
     auto state = std::make_shared<State>();
+    if (blocked) state->error = HttpResult::Error::Offline;
     auto consume = [reply, state, limits] {
         if (state->bytes.size() + reply->bytesAvailable() > limits.bytes) {
             state->error = HttpResult::Error::TooLarge;
@@ -85,6 +110,7 @@ QString http_error_text(const HttpResult& r) {
     case HttpResult::Error::TooLarge: return QStringLiteral("Ответ превышает безопасный размер и отклонён.");
     case HttpResult::Error::InvalidJson: return QStringLiteral("Источник вернул некорректный JSON.");
     case HttpResult::Error::Redirect: return QStringLiteral("Перенаправление отклонено. Проверьте доступность официального API.");
+    case HttpResult::Error::Offline: return QStringLiteral("Включён автономный режим. Запустите приложение без --offline для доступа к сети.");
     case HttpResult::Error::Cancelled: return QStringLiteral("Запрос отменён.");
     default: return QStringLiteral("Ошибка сети или источника. Проверьте интернет и повторите позже.");
     }

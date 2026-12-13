@@ -302,7 +302,7 @@ QWidget *ResearchPanel::workbench_page() {
     l->addWidget(save_cash_);
     l->addWidget(save_account_);
     backup_ = new QCheckBox(QStringLiteral(
-        "При перезаписи оставить предыдущий проект рядом в .bak.json, включая его данные и виртуальный счёт"));
+        "При перезаписи хранить до трёх прошлых копий проекта, включая его данные и виртуальный счёт"));
     l->addWidget(backup_);
     connect(save, &QPushButton::clicked, this, [this] {
         const auto p = QFileDialog::getSaveFileName(this, QStringLiteral("Локальный проект"), {},
@@ -397,6 +397,7 @@ QWidget *ResearchPanel::workbench_page() {
         {QStringLiteral("API MOEX"), "https://www.moex.com/a8531"}};
     for (const auto &u : urls) {
         auto *b = new QPushButton(u.first);
+        b->setEnabled(!offline_mode());
         links->addWidget(b);
         connect(b, &QPushButton::clicked, this, [u] { QDesktopServices::openUrl(QUrl(u.second)); });
     }
@@ -833,27 +834,35 @@ bool ResearchPanel::save_project(const QString &path, bool include_account) {
     if (bytes.size() > 8 * 1024 * 1024)
         return false;
     if (backup_->isChecked() && QFileInfo::exists(path)) {
-        QFile previous(path);
-        if (QFileInfo(path).isSymLink() || !previous.open(QIODevice::ReadOnly) ||
-            previous.size() > 8 * 1024 * 1024)
-            return false;
-        const auto old = previous.read(8 * 1024 * 1024 + 1);
-        const auto root = QJsonDocument::fromJson(old).object();
-        if (old.size() != previous.size() || root.value("format") != "QuantPriceLive" ||
-            root.value("schema").toInt() != 1)
-            return false;
-        const auto backup_path = path + ".bak.json";
-        if (QFileInfo(backup_path).isSymLink())
-            return false;
-        if (QFileInfo::exists(backup_path)) {
-            QFile existing(backup_path);
-            if (!existing.open(QIODevice::ReadOnly) || existing.size() > 8 * 1024 * 1024 ||
-                QJsonDocument::fromJson(existing.read(8 * 1024 * 1024 + 1)).object().value("format") != "QuantPriceLive")
+        // Validate every destination before rotating. Never replace an unrelated file or follow links.
+        const QStringList paths{path, path + ".bak.json", path + ".bak2.json", path + ".bak3.json"};
+        QVector<QByteArray> snapshots;
+        for (const auto &name : paths) {
+            const QFileInfo info(name);
+            if (info.isSymLink())
+                return false;
+            if (!info.exists()) {
+                snapshots.append(QByteArray{});
+                continue;
+            }
+            QFile previous(name);
+            if (!info.isFile() || !previous.open(QIODevice::ReadOnly) || previous.size() > 8 * 1024 * 1024)
+                return false;
+            const auto bytes_before = previous.read(8 * 1024 * 1024 + 1);
+            const auto root = QJsonDocument::fromJson(bytes_before).object();
+            if (bytes_before.size() != previous.size() || root.value("format") != "QuantPriceLive" ||
+                root.value("schema").toInt() != 1)
+                return false;
+            snapshots.append(bytes_before);
+        }
+        for (int i = 3; i > 0; --i) {
+            const auto &prior = snapshots.at(i - 1);
+            if (prior.isEmpty())
+                continue;
+            QSaveFile backup(paths[i]);
+            if (!backup.open(QIODevice::WriteOnly) || backup.write(prior) != prior.size() || !backup.commit())
                 return false;
         }
-        QSaveFile backup(backup_path);
-        if (!backup.open(QIODevice::WriteOnly) || backup.write(old) != old.size() || !backup.commit())
-            return false;
     }
     QSaveFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
@@ -1773,6 +1782,21 @@ bool ResearchPanel::workbench_test() {
     file.close();
     if (bytes.contains("study_cash") || bytes.contains("\"series\"") || bytes.contains("TOKEN"))
         return false;
+    backup_->setChecked(true);
+    if (!save_project(path) || !save_project(path) || !save_project(path))
+        return false;
+    for (const auto *suffix : {".bak.json", ".bak2.json", ".bak3.json"}) {
+        QFile copy(path + suffix);
+        if (!copy.open(QIODevice::ReadOnly) || copy.readAll() != bytes)
+            return false;
+    }
+    QFile unrelated(path + ".bak3.json");
+    if (!unrelated.open(QIODevice::WriteOnly) || unrelated.write("UNRELATED") != 9)
+        return false;
+    unrelated.close();
+    if (save_project(path) || !unrelated.open(QIODevice::ReadOnly) || unrelated.readAll() != "UNRELATED")
+        return false;
+    backup_->setChecked(false);
     if (!open_project(path))
         return false;
     // Restore demo input after intentionally opening a configuration-only project.

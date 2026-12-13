@@ -1,4 +1,5 @@
 #include "main_window.hpp"
+#include "market_reference.hpp"
 #include "ui_helpers.hpp"
 #include <QFrame>
 #include <QCoreApplication>
@@ -132,7 +133,13 @@ QWidget *MainWindow::home_panel() {
     board->setObjectName("dashboardButton");
     board->setToolTip("Перемещайте таблицу, быстрые переходы и уведомления. Сохраняйте удобное расположение.");
     connect(board,&QPushButton::clicked,this,&MainWindow::show_dashboard);
-    layout->addWidget(board);
+    auto *extra=new QHBoxLayout;
+    auto *reference=new QPushButton("Справочник MOEX и Банка России");
+    reference->setObjectName("openReference");
+    connect(reference,&QPushButton::clicked,this,[this]{open_reference(this);});
+    extra->addWidget(board);
+    extra->addWidget(reference);
+    layout->addLayout(extra);
     layout->addWidget(note);
     layout->addStretch();
     return page;

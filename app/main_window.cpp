@@ -1,9 +1,11 @@
 #include "main_window.hpp"
 #include "catalog_dialog.hpp"
+#include "json_http.hpp"
 #include "ui_helpers.hpp"
 #include <QApplication>
 #include <QCloseEvent>
 #include <QEventLoop>
+#include <QDialog>
 #include <QFile>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -472,12 +474,18 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
         frequency_->setValue(s.value("frequency", 250).toInt());
         provider_->setCurrentIndex(0);
         const QSignalBlocker restoring_performance(performance_);
-        performance_->setCurrentIndex(std::clamp(s.value("performance", 0).toInt(), 0, 2));
-        redraw_ms_ = performance_->currentIndex() == 0 ? 500 : performance_->currentIndex() == 1 ? 250 : 100;
+        performance_->setCurrentIndex(std::clamp(s.value("performance", 0).toInt(), 0, 3));
+        redraw_ms_ = performance_->currentIndex() == 0 ? 500 : performance_->currentIndex() == 2 ? 100 : 250;
         history_->setCurrentIndex(std::clamp(s.value("history", 1).toInt(), 0, 2));
         poll_seconds_->setValue(s.value("poll_seconds", 5).toInt());
     }
     load_workspace_preferences();
+    if (offline_mode()) {
+        setWindowTitle(windowTitle() + "  ·  АВТОНОМНО");
+        provider_->setCurrentIndex(2);
+        provider_->setEnabled(false);
+        catalog_button_->setEnabled(false);
+    }
 }
 QWidget *MainWindow::forecast_panel() {
     auto *page = new QWidget;
@@ -613,7 +621,8 @@ QWidget *MainWindow::performance_panel() {
     performance_ = new QComboBox;
     performance_->addItems({QStringLiteral("Экономичный — до 2 кадров/с"),
                             QStringLiteral("Обычный — до 4 кадров/с"),
-                            QStringLiteral("Плавный — до 10 кадров/с")});
+                            QStringLiteral("Плавный — до 10 кадров/с"),
+                            QStringLiteral("Авто — от 1 до 4 кадров/с")});
     history_ = new QComboBox;
     history_->addItems({QStringLiteral("500 точек / акция"), QStringLiteral("2 000 точек / акция"),
                         QStringLiteral("5 000 точек / акция")});
@@ -640,7 +649,7 @@ QWidget *MainWindow::performance_panel() {
     layout->addWidget(text);
     layout->addStretch();
     connect(performance_, &QComboBox::currentIndexChanged, this, [this](int mode) {
-        redraw_ms_ = mode == 0 ? 500 : mode == 1 ? 250 : 100;
+        redraw_ms_ = mode == 0 ? 500 : mode == 2 ? 100 : 250;
         save_settings();
     });
     return page;
@@ -663,6 +672,7 @@ QWidget *MainWindow::help_panel() {
     layout->addWidget(text);
     auto add = [layout, this](const QString &name, const char *url) {
         auto *b = new QPushButton(name);
+        b->setEnabled(!offline_mode());
         layout->addWidget(b);
         connect(b, &QPushButton::clicked, this,
                 [url] { QDesktopServices::openUrl(QUrl(QString::fromLatin1(url))); });
@@ -727,7 +737,10 @@ void MainWindow::update_comparison() {
             QStringLiteral("Секунды с подключения по временным меткам источника • до 500 точек на линию"));
 }
 void MainWindow::reset_local_data() {
-    if(dashboard_) delete dashboard_.data();
+    if (dashboard_)
+        delete dashboard_.data();
+    for (auto *dialog : findChildren<QDialog *>("marketReference"))
+        delete dialog;
     feed_.stop();
     render_timer_.stop();
     chart_->set_series(nullptr, "", "", 0);
@@ -751,7 +764,7 @@ void MainWindow::reset_local_data() {
     favorites_.clear();
     theme_->setCurrentIndex(0);
     symbols_->setText("SBER, GAZP, LKOH, YDEX");
-    provider_->setCurrentIndex(0);
+    provider_->setCurrentIndex(offline_mode() ? 2 : 0);
     capital_->setValue(100000);
     risk_->setValue(1);
     entry_->setValue(100);
@@ -808,10 +821,10 @@ void MainWindow::save_settings() {
 void MainWindow::set_controls(bool connected) {
     quotes_nav_->setText(connected ? QStringLiteral("Котировки • поток включён ▾")
                                    : QStringLiteral("Котировки ▾"));
-    provider_->setEnabled(!connected);
+    provider_->setEnabled(!connected && !offline_mode());
     symbols_->setEnabled(!connected);
     window_->setEnabled(!connected);
-    catalog_button_->setEnabled(!connected);
+    catalog_button_->setEnabled(!connected && !offline_mode());
     history_->setEnabled(!connected);
     poll_seconds_->setEnabled(!connected);
     token_->setEnabled(!connected && provider_->currentIndex() == 1);
@@ -1037,14 +1050,23 @@ void MainWindow::maintenance() {
         schedule_render();
     update_forecast();
     const auto resource = resources_.sample();
+    if (performance_->currentIndex() == 3) {
+        // Hysteresis avoids redrawing faster after a single transient spike.
+        if (resource.cpu_percent >= 60 || resource.memory_mib >= 650)
+            redraw_ms_ = 1000;
+        else if (resource.cpu_percent >= 30 || resource.memory_mib >= 400)
+            redraw_ms_ = std::max(500, redraw_ms_);
+        else if (resource.cpu_percent < 18 && resource.memory_mib < 340)
+            redraw_ms_ = std::max(250, redraw_ms_ / 2);
+    }
     text_if_changed(resource_text_,
                     QStringLiteral("CPU: %1% ядра   •   RAM процесса: %2 МиБ   •   Точек: %3   •   Буфер "
-                                   "истории: %4 МиБ   •   Перерисовок графика: %5")
+                                   "истории: %4 МиБ   •   Перерисовок графика: %5   •   Интервал: %6 мс")
                         .arg(resource.cpu_percent, 0, 'f', 1)
                         .arg(resource.memory_mib, 0, 'f', 1)
                         .arg(count)
                         .arg(bytes / (1024.0 * 1024), 0, 'f', 2)
-                        .arg(chart_->rebuild_count()));
+                        .arg(chart_->rebuild_count()).arg(redraw_ms_));
 }
 void MainWindow::update_forecast() {
     if (!forecast_enabled_->isChecked()) {

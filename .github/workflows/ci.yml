@@ -75,6 +75,9 @@ jobs:
       - name: Benchmark (Linux)
         if: runner.os == 'Linux'
         run: ./build/quant_benchmark --benchmark_min_time=0.1s --benchmark_out=build/benchmark.json --benchmark_out_format=json
+      - name: Bound numerical runtime and peak memory against the previous release
+        if: runner.os == 'Linux'
+        run: python3 tools/check_scale.py ./build/quant_scale > build/scale.json
       - name: Benchmark (Windows)
         if: runner.os == 'Windows'
         run: .\build\Release\quant_benchmark.exe --benchmark_min_time=0.1s --benchmark_out=build/benchmark.json --benchmark_out_format=json
@@ -82,7 +85,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-${{ runner.os }}
-          path: build/benchmark.json
+          path: |
+            build/benchmark.json
+            build/scale.json
           if-no-files-found: error
       - name: Package Windows application
         if: runner.os == 'Windows'
@@ -106,11 +111,11 @@ jobs:
           Copy-Item (Join-Path $crt.FullName '*.dll') dist/
           # windeployqt includes qwindows, but the headless package test also needs offscreen.
           Copy-Item (Join-Path $env:QT_ROOT_DIR 'plugins/platforms/qoffscreen.dll') dist/platforms/
-          Copy-Item README.md,RELEASE_NOTES_RU.md,GUIDE_WINDOWS_RU.md,START_HERE.html,THIRD_PARTY.md,PRIVACY.md,VERIFICATION.md,LAB_GUIDE_RU.md,LAB_GUIDE.html,WORKBENCH_GUIDE_RU.md,WORKBENCH_GUIDE.html,START_QUANT_PRICE_LIVE.cmd,LICENSE dist/
+          Copy-Item README.md,RELEASE_NOTES_RU.md,GUIDE_WINDOWS_RU.md,START_HERE.html,THIRD_PARTY.md,PRIVACY.md,VERIFICATION.md,LAB_GUIDE_RU.md,LAB_GUIDE.html,WORKBENCH_GUIDE_RU.md,WORKBENCH_GUIDE.html,START_QUANT_PRICE_LIVE.cmd,START_OFFLINE.cmd,LICENSE dist/
           Copy-Item licenses dist/licenses -Recurse
           Copy-Item docs dist/docs -Recurse
           New-Item -ItemType Directory -Path dist/tools/lab -Force | Out-Null
-          Copy-Item tools/moex_study.py dist/tools/
+          Copy-Item tools/moex_study.py,tools/verify_update.ps1 dist/tools/
           Copy-Item tools/lab/* -Destination dist/tools/lab/ -Include *.py,*.R,*.txt,*.ipynb
           $version = (Get-Content build/app-version.txt -Raw -ErrorAction Stop).Trim()
           $manifest = @{ version = $version; commit = $env:GITHUB_SHA; platform = 'Windows x64'; qt = '6.8.3'; source = 'https://github.com/Archibald02/Vega-C-Novikov'; runtime = 'Microsoft Visual C++ CRT x64, app-local'; }

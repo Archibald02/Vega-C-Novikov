@@ -41,6 +41,22 @@ int main(int argc, char **argv) {
             return 4;
     }
     boards.front()->close();
+    auto *reference = root.findChild<QPushButton *>("openReference");
+    if (!reference)
+        return 16;
+    reference->click();
+    auto *market = root.findChild<QDialog *>("marketReference");
+    if (!market)
+        return 17;
+    auto *resource = market->findChild<QComboBox *>();
+    if (!resource || resource->count() != 4)
+        return 18;
+    for (int i = 0; i < 4; ++i) {
+        resource->setCurrentIndex(i);
+        if (market->grab().isNull())
+            return 19;
+    }
+    market->close();
     live::VisualChart chart;
     QVector<live::Candle> bars;
     for (int i = 0; i < 5000; ++i) {

@@ -37,6 +37,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setApplicationVersion(QStringLiteral(QUANT_PRICE_LIVE_VERSION));
     QThreadPool::globalInstance()->setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 4));
     const auto args = app.arguments();
+    app.setProperty("qplOffline", args.contains("--offline"));
     if (args.contains("--studio-test")) {
         QTemporaryDir private_cache;
         if (!private_cache.isValid()) return 1;
@@ -111,6 +112,9 @@ int main(int argc, char **argv) {
     const bool online_lab = args.contains("--check-lab");
     const bool lab = args.contains("--lab-test");
     const bool soak = args.contains("--soak-test");
+    const int duration_option = args.indexOf("--soak-minutes");
+    const int soak_ms = duration_option < 0 ? 150000
+        : std::clamp(args.value(duration_option + 1).toInt(), 3, 480) * 60000;
     const bool visuals = args.contains("--visuals-test"), privacy = args.contains("--privacy-test");
     const bool smoke = args.contains("--smoke-test"), moex = args.contains("--check-moex"),
                tools = args.contains("--tools-test"), stress = args.contains("--stress-test"),
@@ -216,10 +220,10 @@ int main(int argc, char **argv) {
                 std::printf("%s\n", window.performance_status().toUtf8().constData());
                 std::fflush(stdout);
             });
-            sample_timer->start(soak ? 5000 : 1000);
-            QTimer::singleShot(soak ? 150000 : 15000, &app, [&] {
+            sample_timer->start(soak ? (soak_ms > 600000 ? 60000 : 5000) : 1000);
+            QTimer::singleShot(soak ? soak_ms : 15000, &app, [&] {
                 const bool ok = !soak || window.soak_ready();
-                std::printf("%s finished; chart rebuilds: %llu; %s\n", soak ? "150-second soak" : "Profile",
+                std::printf("%s finished; chart rebuilds: %llu; %s\n", soak ? "Soak" : "Profile",
                             static_cast<unsigned long long>(window.chart_rebuilds()), ok ? "PASS" : "FAIL");
                 app.exit(ok ? 0 : 1);
             });

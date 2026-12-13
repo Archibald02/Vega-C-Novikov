@@ -645,7 +645,7 @@ ResearchPanel::ResearchPanel(QWidget *parent, const QUrl &history_base)
         if (w != expert_ && w != save_cash_ && w != backup_ && w != save_account_ && w != disk_enabled_)
             connect(w, &QCheckBox::toggled, this, dirty);
     for (auto *w : findChildren<QComboBox *>())
-        if (w != selected_ && w != period_ && w != distribution_mode_ && w != history_sets_ && w->objectName() != "paperSpeed")
+        if (w != selected_ && w != period_ && w != distribution_mode_ && w != history_sets_ && w->objectName() != "paperSpeed" && w->objectName() != "ruleCatalogue")
             connect(w, &QComboBox::currentIndexChanged, this, dirty);
     auto source_changed = [this, dirty] {
         cancel_calendar();

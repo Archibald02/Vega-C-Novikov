@@ -1,0 +1,35 @@
+name: Ошибка приложения
+description: Помогите воспроизвести ошибку на открытых данных или синтетическом примере.
+title: "[Ошибка] "
+body:
+  - type: markdown
+    attributes:
+      value: Не прикладывайте токены, файлы личных проектов, снимки счетов, адреса или необработанные ответы API. Предпочтителен пример на ДЕМО.
+  - type: input
+    id: build
+    attributes:
+      label: Версия программы и ОС
+      placeholder: 7.1.0, Windows 11 x64, масштаб 150 %
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Источник
+      options:
+        - Синтетическое ДЕМО
+        - MOEX ISS
+        - Локальный проект
+        - Другой
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить и что вы ожидали увидеть
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло и какая безопасная часть сообщения об ошибке видна
+    validations:
+      required: true

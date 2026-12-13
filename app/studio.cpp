@@ -233,7 +233,13 @@ void trades(QVBoxLayout *l, Data d, Results r) {
     position->setRange(std::min<int>(100, int(b.size())), int(b.size()));
     position->setValue(int(b.size()));
     l->addWidget(position);
-    auto show = [d, r, w](int end) {
+    auto *expand = new QCheckBox("Показать второй масштаб под сделками");
+    l->addWidget(expand);
+    auto *larger = new VisualChart;
+    larger->setVisible(false);
+    larger->setMinimumHeight(270);
+    l->addWidget(larger);
+    auto show = [d, r, w, expand, larger](int end) {
         QVector<Candle> bars;
         QVector<QPointF> fills;
         for (int i = 0; i < end; ++i) {
@@ -249,7 +255,38 @@ void trades(QVBoxLayout *l, Data d, Results r) {
         w->set_candles(bars, "Исполнения  ·  ▲ покупка     ▼ продажа",
                        "Нажмите на свечу. Ползунок перемещает окно, колесо меняет масштаб.");
         w->set_trades(fills);
+        larger->setVisible(expand->isChecked());
+        if (!expand->isChecked())
+            return;
+        const bool intraday = d->assets[0][0].end - d->assets[0][0].time < 20 * 3600000LL;
+        QVector<Candle> grouped;
+        QDate previous;
+        for (int i = 0; i < end; ++i) {
+            const auto date = day(d->assets[0][i]);
+            const auto key = intraday ? date : date.addDays(1 - date.dayOfWeek());
+            const auto &candle = bars[i];
+            if (previous != key) {
+                grouped.append(candle);
+                previous = key;
+            } else {
+                auto &g = grouped.last();
+                g.high = std::max(g.high, candle.high);
+                g.low = std::min(g.low, candle.low);
+                g.close = candle.close;
+                g.volume += candle.volume;
+            }
+        }
+        if (grouped.size() < 3) {
+            larger->clear("Нужны как минимум три разных дня или недели.");
+            return;
+        }
+        grouped.removeLast();
+        grouped.removeFirst();
+        larger->set_candles(
+            grouped, intraday ? "По дням сессии" : "По неделям с понедельника",
+            "Объединены доступные свечи. Крайние группы исключены, пропуски внутри возможны.");
     };
+    QObject::connect(expand, &QCheckBox::toggled, w, [show, position] { show(position->value()); });
     show(position->value());
     QObject::connect(position, &QSlider::valueChanged, w, show);
     auto *detail = note(l, "");
@@ -522,19 +559,58 @@ void actions(QVBoxLayout *l, Data d) {
     auto *w = new VisualChart;
     w->setMinimumHeight(300);
     l->addWidget(w, 1);
-    auto draw = [d, at, cash, split, w] {
+    auto *history = note(l, "");
+    auto *reset = new QPushButton("Очистить события");
+    l->addWidget(reset);
+    auto events = std::make_shared<std::map<std::int64_t, Action>>();
+    auto draw = [d, at, cash, split, w, events, history] {
         auto &b = d->assets[0];
         const auto t = b.at(at->currentIndex() + 1).time;
         try {
-            auto model = total_return_index(b, {{t, t, cash->value(), split->value()}});
+            auto candidate = *events;
+            if (cash->value() == 0 && split->value() == 1)
+                candidate.erase(t);
+            else
+                candidate[t] = {t, t, cash->value(), split->value()};
+            if (candidate.size() > 100) {
+                history->setText("Допускается до 100 событий.");
+                return;
+            }
+            std::vector<Action> list;
+            for (const auto &item : candidate)
+                list.push_back(item.second);
+            auto model = total_return_index(b, list);
+            *events = std::move(candidate);
+            QVector<QPointF> markers;
+            QStringList labels;
+            for (std::size_t i = 1; i < b.size(); ++i) {
+                const auto item = events->find(b[i].time);
+                if (item != events->end()) {
+                    const auto &a = item->second;
+                    markers.append({double(i + 1), model[i]});
+                    labels << QString("%1   ·   выплата %2   ·   множитель %3")
+                                  .arg(stamp(b[i]), number(a.cash_per_old_share),
+                                       number(a.shares_per_old_share, 4));
+                }
+            }
+            history->setText(labels.join("\n"));
             w->set_lines(
                 {curve("Без поправки", blue, total_return_index(b, {})), curve("С событием", teal, model)},
                 "Индекс с базой 100", "Реинвестирование выплаты при закрытии без учёта налога.");
+            w->set_markers(markers);
         } catch (const std::exception &) {
             w->clear("Проверьте параметры события.");
         }
     };
     QObject::connect(go, &QPushButton::clicked, w, draw);
+    QObject::connect(reset, &QPushButton::clicked, w, [=] {
+        events->clear();
+        cash->setValue(0);
+        split->setValue(1);
+        draw();
+    });
+    note(l, "Можно добавить до 100 событий. Повторный выбор даты заменяет её условия. Выплата 0 и множитель "
+            "1 удаляют событие. При уходе из раздела список очищается.");
     draw();
     note(l, "Условное событие не меняет исходные свечи или стратегию. Дата реестра сама по себе не "
             "указывает, когда цена перестала включать дивиденд.");
@@ -661,6 +737,47 @@ void screener(QVBoxLayout *l, Data d) {
     QObject::connect(sort, &QComboBox::currentIndexChanged, t, update);
     QObject::connect(filter, &QCheckBox::toggled, t, update);
     update();
+    note(l, "Сравнение секторов", true);
+    note(l, "Назначьте группы вручную. Цвет показывает среднюю доходность последней свечи при равных весах. "
+            "Группы действуют до ухода со страницы.");
+    auto *sectors = new QGridLayout;
+    l->addLayout(sectors);
+    QVector<QComboBox *> inputs;
+    for (int i = 0; i < int(all.size()); ++i) {
+        auto *input = new QComboBox;
+        input->addItems({"Не задан", "Финансы", "Нефть и газ", "Металлы", "Технологии", "Связь", "Торговля",
+                         "Энергетика", "Другое"});
+        input->setAccessibleName("Сектор " + all[i].name);
+        inputs.append(input);
+        sectors->addWidget(new QLabel(all[i].name), i / 3, 2 * (i % 3));
+        sectors->addWidget(input, i / 3, 2 * (i % 3) + 1);
+    }
+    auto *heat = table(l, {"Группа", "Число бумаг", "Среднее", "Разрыв", "Оборот ≈"}, int(all.size()));
+    auto aggregate = [inputs, all, heat] {
+        QMap<QString, Series> values;
+        for (int i = 0; i < inputs.size(); ++i) {
+            auto &v = values[inputs[i]->currentText()];
+            if (v.empty())
+                v.assign(4, 0.);
+            v[0] += 1;
+            v[1] += all[i].ret;
+            v[2] += all[i].gap;
+            v[3] += all[i].cash;
+        }
+        heat->setRowCount(values.size());
+        int index = 0;
+        for (auto it = values.cbegin(); it != values.cend(); ++it) {
+            const auto &v = it.value();
+            cell(heat, index, 0, it.key());
+            cell(heat, index, 1, QString::number(int(v[0])));
+            cell(heat, index, 2, pct(v[1] / v[0]), v[1] / v[0]);
+            cell(heat, index, 3, pct(v[2] / v[0]), v[2] / v[0]);
+            cell(heat, index++, 4, number(v[3], 0));
+        }
+    };
+    for (auto *input : inputs)
+        QObject::connect(input, &QComboBox::currentIndexChanged, heat, aggregate);
+    aggregate();
     std::map<std::pair<qint64, qint64>, Series> common;
     for (const auto &a : d->assets) {
         int k = int(&a - d->assets.data());
@@ -762,7 +879,7 @@ void benchmark_page(QVBoxLayout *l, Results r) {
     auto *tax = input("Условный сбор с положительной прибыли", 0, 100);
     auto *inflation = input("Инфляция за весь период", -99., 10000.);
     l->addLayout(form);
-    auto *t = table(l, {"Сценарий", "α", "β", "Трейнор", "Omega", "Ulcer", "TE", "IR", "Реальный итог"},
+    auto *t = table(l, {"Сценарий", "α", "β", "Трейнор", "Omega", "Ulcer", "TE", "IR", "Итог¹"},
                     int(r->t.comparison.size()));
     t->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     auto apply = [=] {
@@ -790,7 +907,7 @@ void benchmark_page(QVBoxLayout *l, Results r) {
             "Omega делит сумму превышений ставки на сумму недоборов. Ulcer — среднеквадратичная просадка.");
     note(l, "TE — выборочное отклонение разности доходностей. IR — средняя разность, делённая на TE. Метрики "
             "за интервал свечи, без годового пересчёта. "
-            "Сбор и инфляция меняют только последний столбец и сбрасываются при уходе со страницы. Это "
+            "¹ Сбор и инфляция меняют только последний столбец и сбрасываются при уходе со страницы. Это "
             "условная модель, не расчёт налогов.");
 }
 void render_page(QScrollArea *viewport, int index, Data d, Results r) {
@@ -1051,20 +1168,26 @@ void studio(ResearchPanel *parent, Request request) {
     QObject::connect(save, &QPushButton::clicked, dialog, [=] {
         if (!*data || !*result || watcher->isRunning())
             return;
-        QString filter;
-        QPointer<QDialog> alive(dialog);
-        const auto snapshot = *data;
-        const auto output = *result;
-        auto path =
-            QFileDialog::getSaveFileName(dialog, "Сохранить сводку без исходных свечей", "QuantStudio",
-                                         "PDF (*.pdf);;HTML (*.html);;JSON (*.json)", &filter);
-        if (!alive || path.isEmpty())
-            return;
-        if (QFileInfo(path).suffix().isEmpty())
-            path += filter.startsWith("JSON") ? ".json" : filter.startsWith("HTML") ? ".html" : ".pdf";
-        status->setText(write_report(path, *snapshot, *output)
-                            ? "Сводка сохранена."
-                            : "Не удалось записать сводку. Проверьте тип файла и права.");
+        auto *pick = new QFileDialog(dialog, "Сохранить сводку без исходных свечей");
+        pick->setAttribute(Qt::WA_DeleteOnClose);
+        pick->setAcceptMode(QFileDialog::AcceptSave);
+        pick->setFileMode(QFileDialog::AnyFile);
+        pick->setNameFilters({"PDF (*.pdf)", "HTML (*.html)", "JSON (*.json)"});
+        pick->setDefaultSuffix("pdf");
+        pick->selectFile("QuantStudio");
+        QObject::connect(pick, &QFileDialog::filterSelected, pick, [pick](const QString &filter) {
+            pick->setDefaultSuffix(filter.startsWith("JSON")   ? "json"
+                                   : filter.startsWith("HTML") ? "html"
+                                                               : "pdf");
+        });
+        QObject::connect(pick, &QFileDialog::fileSelected, dialog,
+                         [status, snapshot = *data, output = *result](const QString &path) {
+                             status->setText(
+                                 write_report(path, *snapshot, *output)
+                                     ? "Сводка сохранена."
+                                     : "Не удалось записать сводку. Проверьте тип файла и права.");
+                         });
+        pick->open();
     });
     QObject::connect(menu, &QListWidget::currentRowChanged, dialog, [=](int index) {
         if (*result && !cancel->load())

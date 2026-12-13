@@ -37,4 +37,12 @@ Invoke-CheckedProcess (Join-Path $root 'quant_price_live.exe') '--studio-test'
 Invoke-CheckedProcess (Join-Path $root 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 if (Test-Path -LiteralPath (Join-Path $root 'quant_price_live.exe')) { throw 'Uninstall did not remove executable' }
 $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+& ./tools/verify_update.ps1 -Path $setup -Sha256 $hash
+$rejected = $false
+try {
+    & ./tools/verify_update.ps1 -Path $setup -Sha256 ('0' * 64)
+} catch {
+    $rejected = $_.Exception.Message -eq 'SHA-256 mismatch'
+}
+if (-not $rejected) { throw 'Update check failed to reject an incorrect digest' }
 Set-Content -LiteralPath "$setup.sha256" -Value "$hash  $asset" -Encoding ascii

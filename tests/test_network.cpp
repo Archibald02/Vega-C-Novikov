@@ -64,6 +64,22 @@ bool wait_for(const std::function<bool()>& predicate,int timeout=2000) {if(predi
 void events(int milliseconds) {QEventLoop loop;QTimer::singleShot(milliseconds,&loop,&QEventLoop::quit);loop.exec();}
 QByteArray moex_fixture() {return R"({"marketdata":{"columns":["SECID","LAST","SYSTIME"],"data":[["SBER",100,"2026-10-27 12:00:00"],["GAZP",200,"2026-10-27 12:00:00"]]}})";}
 }
+TEST_CASE("Explicit offline mode rejects POST and GET before opening sockets") {
+    LocalServer server;
+    server.handler=[](auto* s,const auto&){respond(s);};
+    struct Restore {
+        ~Restore() { QCoreApplication::instance()->setProperty("qplOffline",false); }
+    } restore;
+    QCoreApplication::instance()->setProperty("qplOffline",true);
+    CHECK(fetch(server).error==HttpResult::Error::Offline);
+    CHECK(fetch(server,{1024,500},"SYNTHETIC_CANARY").error==HttpResult::Error::Offline);
+    live::MarketFeed feed(nullptr,server.url());
+    live::MarketFeed::Config config;
+    config.symbols={"SBER"};
+    feed.start(config);
+    events(15);
+    CHECK(server.received.isEmpty());
+}
 TEST_CASE("HTTP JSON success, damaged documents and wrong root") {
     LocalServer server;server.handler=[](auto* s,const auto&){respond(s,R"({"answer":42})");};
     auto r=fetch(server);REQUIRE(r.ok());CHECK(r.document.object().value("answer").toInt()==42);
