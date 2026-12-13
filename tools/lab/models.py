@@ -46,6 +46,32 @@ def design(prices):
     return x, y, cut
 
 
+def har_rv(intraday, train_days):
+    """Rows are days, columns are consecutive intraday log returns in the same units."""
+    matrix = np.asarray(intraday, dtype=float)
+    if (matrix.ndim != 2 or not 2 <= matrix.shape[1] <= 1440 or not 50 <= train_days < len(matrix) <= 1500
+            or not np.isfinite(matrix).all()):
+        raise ValueError('Expected a bounded rectangular intraday panel')
+    rv = np.sum(matrix**2, axis=1)
+    if np.std(rv[:train_days]) < 1e-14:
+        raise ValueError('Constant volatility series')
+    lag = np.lib.stride_tricks.sliding_window_view(rv[:-1], 22)
+    features = np.column_stack([np.ones(len(lag)), lag[:, -1], lag[:, -5:].mean(axis=1), lag.mean(axis=1)])
+    y = rv[22:]
+    cutoff = train_days-22
+    coef = np.linalg.lstsq(features[:cutoff], y[:cutoff], rcond=None)[0]
+    pred = features[cutoff:] @ coef
+    return {'coefficients': coef, 'first_prediction': pred[0], 'mae': abs(y[cutoff:]-pred).mean(),
+            'test_days': len(pred)}
+
+
+def purged_splits(length, horizon=1, embargo=1):
+    """Expanding validation. Remove training labels overlapping the next window and add a gap."""
+    if horizon < 1 or embargo < 0 or horizon + embargo > length//5:
+        raise ValueError('Invalid forecast horizon or embargo')
+    return list(TimeSeriesSplit(n_splits=4, gap=horizon-1+embargo).split(np.arange(length)))
+
+
 def loss_test(y, estimate):
     """Squared loss difference versus zero, Bartlett HAC(4), asymptotic two-sided DM."""
     diff = (y - estimate)**2 - y**2
@@ -152,7 +178,7 @@ def evaluate(prices, full=True):
     train = slice(None, cut)
     holdout = slice(cut + GAP, None)
     result = {'train': cut, 'gap': GAP, 'test': len(y[holdout]), 'metrics': {}, 'issues': []}
-    folds = TimeSeriesSplit(n_splits=4, gap=GAP)
+    folds = purged_splits(cut, horizon=1, embargo=GAP)
     search = GridSearchCV(make_pipeline(StandardScaler(), SelectKBest(f_regression), Ridge()),
                           {'selectkbest__k': [3, 5, 8], 'ridge__alpha': [.1, 1., 10.]},
                           cv=folds, n_jobs=1, scoring='neg_mean_absolute_error', error_score='raise')
@@ -183,6 +209,11 @@ def evaluate(prices, full=True):
         model.fit(x[train], y[train])
         record(name, model.predict(x))
     search.fit(x[train], y[train])
+    best = search.best_estimator_
+    # Export a portable linear model only. No pickle, executable estimator or raw observations.
+    result['linear_model'] = {'schema': 'qpl.ridge.1', 'features': COLUMNS, 'mean': best[0].mean_,
+                              'scale': best[0].scale_, 'indices': best[1].get_support(indices=True),
+                              'intercept': best[2].intercept_, 'coefficients': best[2].coef_}
     result['search'] = search.best_params_
     record('SelectedRidge', search.predict(x))
     result['selected_features'] = list(np.array(COLUMNS)[search.best_estimator_[1].get_support()])
@@ -222,3 +253,23 @@ def evaluate(prices, full=True):
             miss = y[holdout]-q.predict(features[holdout])
             result[f'pinball_{quantile}'] = np.mean(np.maximum(quantile*miss, (quantile-1)*miss))
     return result
+
+
+def predict_ridge(model, features):
+    """Replay a portable numeric model from a result document, with strict shapes."""
+    if model.get('schema') != 'qpl.ridge.1' or model.get('features') != COLUMNS:
+        raise ValueError('Wrong model schema')
+    raw = np.asarray(features, float)
+    scale, mean = (np.asarray(model[k], float) for k in ('scale', 'mean'))
+    indices = np.asarray(model['indices'])
+    coefs = np.asarray(model['coefficients'], float)
+    intercept = float(model['intercept'])
+    if (raw.shape != (8,) or scale.shape != (8,) or mean.shape != (8,) or np.any(scale <= 0)
+            or indices.dtype.kind not in 'iu' or indices.ndim != 1 or not 1 <= len(indices) <= 8
+            or np.min(indices) < 0 or np.max(indices) >= 8 or len(np.unique(indices)) != len(indices)
+            or coefs.shape != indices.shape or not np.isfinite(np.r_[raw, scale, mean, coefs, intercept]).all()):
+        raise ValueError('Invalid model parameters')
+    value = intercept + ((raw-mean)/scale)[indices] @ coefs
+    if not np.isfinite(value):
+        raise ValueError('Nonfinite prediction')
+    return value

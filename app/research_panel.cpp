@@ -1793,6 +1793,17 @@ void ResearchPanel::present(const LabResult &r) {
             .arg(fmt(d.mean * 100), fmt(d.sd * 100), fmt(d.q05 * 100), fmt(d.median * 100), fmt(d.q95 * 100),
                  fmt(d.skew), fmt(d.excess_kurtosis)));
     const auto &s = r.stationarity;
+    QString joint;
+    if (!std::isfinite(s.adf) || !std::isfinite(s.adf_critical5) || !std::isfinite(s.kpss))
+        joint = "Недостаточно информации для совместного вывода. Проверьте длину и изменчивость ряда.";
+    else if (s.adf < s.adf_critical5)
+        joint = s.kpss > .463
+            ? "Обе гипотезы отвергнуты. Проверьте структурные сдвиги, тренд и устойчивость к выбору лагов."
+            : "Оба результата согласуются со стационарностью вокруг постоянного среднего.";
+    else
+        joint = s.kpss > .463
+            ? "Оба результата согласуются с нестационарным уровнем. Исследуйте первые разности или доходности."
+            : "Обе гипотезы остаются возможны. Увеличьте выборку и проверьте чувствительность к лагам.";
     tests_->setText(
         QStringLiteral(
             "Тесты УРОВНЯ цены с константой: ADF=%1, критическое 5%=%2, lag=%3; %4\nKPSS=%5, критическое "
@@ -1808,7 +1819,7 @@ void ResearchPanel::present(const LabResult &r) {
             .arg(s.kpss_lags)
             .arg(!std::isfinite(s.kpss) ? QStringLiteral("вырожденный ряд")
                  : s.kpss > .463        ? QStringLiteral("H₀ KPSS отвергается")
-                                        : QStringLiteral("H₀ KPSS не отвергается")));
+                                        : QStringLiteral("H₀ KPSS не отвергается")) + "\n" + joint);
     show_distribution();
     acf_chart_->set_lines({{"ACF", QColor("#829eff"), points(r.acf), false},
                            {"PACF", QColor("#efc571"), points(r.pacf), false}},

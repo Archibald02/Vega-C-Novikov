@@ -4,6 +4,9 @@
 #include <numeric>
 #include <stdexcept>
 #include <tuple>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 namespace quant::study {
 namespace {
 double dot(const Series &a, const Series &b) {
@@ -12,12 +15,32 @@ double dot(const Series &a, const Series &b) {
 double average(const Series &a) {
     return std::accumulate(a.begin(), a.end(), 0.) / a.size();
 }
-double covariance(const Series &a, const Series &b) {
+// Use contiguous slices for rolling windows, without temporary series. SSE2 is a baseline on x64.
+double covariance_window(const double *a, const double *b, std::size_t count) {
+    const double x = std::accumulate(a, a + count, 0.) / count;
+    const double y = std::accumulate(b, b + count, 0.) / count;
     double cross = 0;
-    auto x = average(a), y = average(b);
-    for (std::size_t i = 0; i < a.size(); ++i)
+    std::size_t i = 0;
+#if (defined(__SSE2__) || defined(_M_X64)) && !defined(QUANT_SCALAR)
+    if (count >= 16) {
+        auto total = _mm_setzero_pd();
+        const auto ax = _mm_set1_pd(x), by = _mm_set1_pd(y);
+        for (; i + 1 < count; i += 2) {
+            const auto dx = _mm_sub_pd(_mm_loadu_pd(a + i), ax);
+            const auto dy = _mm_sub_pd(_mm_loadu_pd(b + i), by);
+            total = _mm_add_pd(total, _mm_mul_pd(dx, dy));
+        }
+        double parts[2];
+        _mm_storeu_pd(parts, total);
+        cross = parts[0] + parts[1];
+    }
+#endif
+    for (; i < count; ++i)
         cross += (a[i] - x) * (b[i] - y);
-    return cross / (a.size() - 1);
+    return cross / (count - 1);
+}
+double covariance(const Series &a, const Series &b) {
+    return covariance_window(a.data(), b.data(), a.size());
 }
 Allocation allocation(const Matrix &cov, const Series &means, const Series &weights) {
     double variance = 0;
@@ -255,9 +278,13 @@ Markets markets(const Universe &assets, int window, double cost, const std::atom
         out.alpha = average(a) - out.beta * average(b);
     }
     for (std::size_t i = window; i <= a.size(); ++i) {
-        Series first(a.begin() + i - window, a.begin() + i), second(b.begin() + i - window, b.begin() + i);
-        const double denom = std::sqrt(covariance(first, first) * covariance(second, second));
-        out.rolling.push_back(denom > 0 ? covariance(first, second) / denom : unavailable());
+        const auto *first = a.data() + i - window;
+        const auto *second = b.data() + i - window;
+        const double denom =
+            std::sqrt(covariance_window(first, first, window) * covariance_window(second, second, window));
+        out.rolling.push_back(denom > 0
+                                  ? std::clamp(covariance_window(first, second, window) / denom, -1., 1.)
+                                  : unavailable());
     }
     pairs(paired, cost, out);
     return out;

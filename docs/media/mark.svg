@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="72" height="72" role="img" aria-labelledby="title">
+<title id="title">Quant Price Live</title>
+<rect width="72" height="72" rx="16" fill="#102235"/>
+<circle cx="33" cy="33" r="21" stroke="#78e2c5" stroke-width="6" fill="none"/>
+<path d="M48 48 60 60" stroke="#78e2c5" stroke-width="6" stroke-linecap="round"/>
+<path d="M22 34v6m10-15v15m10-10v10" stroke="#f4c472" stroke-width="5" stroke-linecap="round"/>
+</svg>

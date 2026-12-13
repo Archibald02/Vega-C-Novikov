@@ -62,6 +62,7 @@ void MainWindow::apply_text_size(int pixels) {
         QWidget:focus,QPushButton:checked,QPushButton:hover,QTabBar::tab:selected{border:2px solid #ffea00;}
         QLabel{color:white;background:transparent;}
         )";
+    setProperty("workspaceTheme",theme_ ? theme_->currentIndex() : 0);
     setStyleSheet(style);
     if (table_)
         table_->verticalHeader()->setDefaultSectionSize(std::max(32, pixels + 20));

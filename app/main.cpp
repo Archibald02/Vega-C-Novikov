@@ -53,6 +53,11 @@ int main(int argc, char **argv) {
             if (!navigation || navigation->count() < 17) { app.exit(1); return; }
             if (page < navigation->count()) {
                 navigation->setCurrentRow(page);
+                if (page == 15) {
+                    auto *batch = dialog->findChild<QPushButton *>("compareTemplates");
+                    if (!batch) { app.exit(1); return; }
+                    batch->click();
+                }
                 const int option = args.indexOf("--studio-shots");
                 if (option > 0 && option + 1 < args.size()) {
                     const auto path = QDir(args[option + 1]).filePath(QString("studio-%1.png").arg(page));

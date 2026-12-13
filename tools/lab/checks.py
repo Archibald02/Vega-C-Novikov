@@ -50,6 +50,19 @@ class LabTests(unittest.TestCase):
             self.assertEqual(alt['strategies'][name]['periods'], self.result['strategies'][name]['periods'])
         self.assertNotEqual(alt['models']['metrics']['Zero']['mae'], self.result['models']['metrics']['Zero']['mae'])
 
+    def test_realized_variance_and_purging(self):
+        sample = np.random.default_rng(97).normal(size=(100, 12))
+        before = models.har_rv(sample, 80)
+        sample[80:] *= 3
+        after = models.har_rv(sample, 80)
+        self.assertEqual(before['first_prediction'], after['first_prediction'])
+        self.assertNotEqual(before['mae'], after['mae'])
+        self.assertEqual(before['test_days'], 20)
+        for left, right in models.purged_splits(500, horizon=7, embargo=3):
+            self.assertLessEqual(left[-1]+7+3, right[0])
+        self.assertRaises(ValueError, models.purged_splits, 100, 70)
+        self.assertRaises(ValueError, models.har_rv, np.ones((120, 12)), 80)
+
     def test_fail_closed_and_bounds(self):
         with patch.object(data, 'official', side_effect=OSError), patch.object(data, 'demo') as demo:
             self.assertRaises(OSError, run, True)
@@ -92,6 +105,22 @@ class LabTests(unittest.TestCase):
         self.assertEqual(strategies.trades(other,3,6,positions=True)[1][6],position[6])
         self.assertNotEqual(strategies.trades(other,3,6)[6],returns[6])
         self.assertEqual(strategies.trades(price,3,6,skip=100).sum(), 0.)
+
+    def test_portable_model_and_history(self):
+        x, _, cut = models.design(self.prices)
+        model = self.result['models']['linear_model']
+        estimate = models.predict_ridge(model, x[cut+1])
+        self.assertAlmostEqual(self.result['models']['metrics']['SelectedRidge']['first_forecast'], estimate)
+        self.assertRaises(ValueError, models.predict_ridge, dict(model, indices=[0,0]), x[0])
+        from .registry import compare
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for i in range(2):
+                (path/str(i)).mkdir()
+                (path/str(i)/'result.json').write_text(json.dumps(self.result))
+            self.assertEqual(compare([path/'0',path/'1'],path/'summary.html'), 2)
+            self.assertIn('SelectedRidge',(path/'summary.html').read_text())
+            self.assertRaises(FileExistsError,compare,[path/'0'],path/'summary.html')
 
     def test_documents_match_the_json(self):
         with tempfile.TemporaryDirectory() as temp:

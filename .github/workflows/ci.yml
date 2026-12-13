@@ -257,7 +257,7 @@ jobs:
           mkdir -p build/docs
           doxygen Doxyfile
           mkdir -p build/docs/html/lab
-          cp -R docs/site docs/gallery docs/performance build/docs/html/lab/
+          cp -R docs/site docs/gallery docs/media docs/performance build/docs/html/lab/
       - uses: actions/download-artifact@v4
         with:
           name: core-quality

@@ -20,9 +20,12 @@ if TAG_SHA=$(gh api "repos/$GH_REPO/commits/$TAG" --jq '.sha' 2>/dev/null); then
     fi
 fi
 if ! gh release view "$TAG" --repo "$GH_REPO" --json isDraft,targetCommitish,assets > release-output/existing.json 2>/dev/null; then
+    cp RELEASE_NOTES_RU.md release-output/notes.md
+    printf '\n\n[Проверки сборки %s](https://github.com/%s/actions/runs/%s) · [Исходный код](https://github.com/%s/tree/%s)\n' \
+        "$VERSION" "$GH_REPO" "$GITHUB_RUN_ID" "$GH_REPO" "$GITHUB_SHA" >> release-output/notes.md
     gh release create "$TAG" --repo "$GH_REPO" --draft --target "$GITHUB_SHA" \
         --title "Quant Price Live $VERSION — учебная исследовательская платформа" \
-        --notes-file RELEASE_NOTES_RU.md
+        --notes-file release-output/notes.md
     gh release view "$TAG" --repo "$GH_REPO" --json isDraft,targetCommitish,assets > release-output/existing.json
 fi
 IS_DRAFT=$(python -c 'import json; print(str(json.load(open("release-output/existing.json"))["isDraft"]).lower())')

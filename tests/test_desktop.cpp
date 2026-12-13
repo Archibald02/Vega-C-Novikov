@@ -26,6 +26,21 @@ int main(int argc, char **argv) {
     app.setProperty("historyCacheDirectory", folder.filePath("private"));
     live::MainWindow root(true);
     root.show();
+    for (int theme : {1, 2, 0}) {
+        root.setProperty("workspaceTheme", theme);
+        auto *studio = root.findChild<QPushButton *>("startDemo");
+        if (!studio)
+            return 20;
+        auto *lab = root.findChild<live::ResearchPanel *>();
+        if (!lab)
+            return 21;
+        lab->open_studio_demo();
+        auto *preview = root.findChild<QDialog *>("studyStudio");
+        if (!preview || preview->grab().isNull())
+            return 22;
+        preview->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
     auto *button = root.findChild<QPushButton *>("dashboardButton");
     if (!button)
         return 2;
@@ -77,7 +92,7 @@ int main(int argc, char **argv) {
     for (auto *toggle : dialog->findChildren<QCheckBox *>())
         toggle->setChecked(true);
     app.processEvents();
-    for (int i = 0; i <= 5; ++i) {
+    for (int i = 0; i <= 6; ++i) {
         mode->setCurrentIndex(i);
         for (auto type : {QEvent::MouseButtonPress, QEvent::MouseMove, QEvent::MouseButtonRelease}) {
             QPointF p = type == QEvent::MouseButtonPress ? QPointF(136, 125) : QPointF(302, 176);

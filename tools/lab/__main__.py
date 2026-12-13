@@ -38,6 +38,12 @@ def run(official=False, full=True, cap=1., view=.0003, shock=(-.10, -.15, -.20),
         warnings.simplefilter('always')
         result = models.evaluate(prices, full)
         cut = 20+result['train']
+        if full and not official:
+            # A separately labelled intraday simulation. Never decompose official daily data this way.
+            daily = np.diff(np.log(prices[:, 0])) * 100
+            noise = np.random.default_rng(214).normal(0., .25, (len(daily), 12))
+            intraday = noise - noise.mean(axis=1, keepdims=True) + daily[:, None]/12
+            result['HAR_RV_synthetic_12'] = models.har_rv(intraday, cut)
         weights = portfolio.experiment(prices, cut, groups, cap, view, np.array(shock))
         scores = strategies.study(prices[:, 0], cut)
     return clean({'schema': 'qpl.lab.1', **info, 'start': days[0], 'end': days[-1], 'train_end': days[cut],

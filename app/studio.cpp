@@ -45,7 +45,7 @@ QLabel *note(QVBoxLayout *l, const QString &text, bool heading = false) {
     w->setTextFormat(Qt::PlainText);
     w->setTextInteractionFlags(Qt::TextSelectableByMouse);
     if (heading)
-        w->setStyleSheet("font-weight:600;font-size:19px;color:#62deca;padding-top:6px");
+        w->setProperty("studioHeading", true);
     l->addWidget(w);
     return w;
 }
@@ -823,6 +823,7 @@ void template_page(QVBoxLayout *l, Data d) {
             "Подбор по одной истории повышает риск переобучения. Для проверки зафиксируйте правило и "
             "откройте новый период.");
     auto *run = new QPushButton("Сравнить 35 вариантов");
+    run->setObjectName("compareTemplates");
     l->addWidget(run);
     auto *message = note(l, "Расчёт запустится только по кнопке. Переход в другой раздел его отменит.");
     auto *t = table(l, {"Модель", "Итог", "Просадка", "Сделки", "Комиссии", "Оборот"}, 10);
@@ -834,13 +835,15 @@ void template_page(QVBoxLayout *l, Data d) {
     QObject::connect(run, &QPushButton::clicked, run, [=] {
         run->setEnabled(false);
         message->setText("Выполняются независимые прогоны…");
-        watcher->setFuture(QtConcurrent::run([d, cancel] {
-            try {
-                return compare_templates(d->assets.front(), d->config, cancel.get());
-            } catch (const std::exception &) {
-                return std::vector<Score>{};
-            }
-        }));
+        watcher->setFuture(QtConcurrent::task([d, cancel] {
+                               try {
+                                   return compare_templates(d->assets.front(), d->config, cancel.get());
+                               } catch (const std::exception &) {
+                                   return std::vector<Score>{};
+                               }
+                           })
+                               .withPriority(-1)
+                               .spawn());
     });
     QObject::connect(watcher, &QFutureWatcher<std::vector<Score>>::finished, t, [=] {
         const auto scores = watcher->result();
@@ -1048,9 +1051,10 @@ void studio(ResearchPanel *parent, Request request) {
     dialog->setObjectName("studyStudio");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->resize(1190, 810);
-    dialog->setStyleSheet(R"(
+    QString style = QStringLiteral(R"(
     QDialog#studyStudio,QDialog#studyStudio QWidget{background:#101c2b;color:#e3ebf5;font-size:14px}
     QDialog#studyStudio QLabel{background:transparent}
+    QDialog#studyStudio QLabel[studioHeading="true"]{font-weight:600;font-size:19px;color:#62deca;padding-top:6px}
     QDialog#studyStudio QListWidget,QDialog#studyStudio QTableWidget,QDialog#studyStudio QScrollArea{border:1px solid #253d52;alternate-background-color:#17283b;border-radius:7px}
     QDialog#studyStudio QListWidget::item{padding:10px 9px}
     QDialog#studyStudio QListWidget::item:selected{background:#244858;color:#67f1db;border-left:3px solid #59e5c4}
@@ -1058,6 +1062,29 @@ void studio(ResearchPanel *parent, Request request) {
     QDialog#studyStudio QPushButton:hover{border-color:#62deca}
     QDialog#studyStudio QPushButton#runStudy{background:#66e0c4;color:#0d2731;font-weight:600}
     )");
+    const int theme = parent->window()->property("workspaceTheme").toInt();
+    if (theme == 1) {
+        style.replace("#101c2b", "#f5f9fc")
+            .replace("#e3ebf5", "#17354d")
+            .replace("#17283b", "#e8f1f5")
+            .replace("#253d52", "#b4c9d7")
+            .replace("#244858", "#d9f3ec")
+            .replace("#67f1db", "#075542")
+            .replace("#1b3148", "#ffffff")
+            .replace("#eff6fb", "#142f46")
+            .replace("#36516a", "#96aec1")
+            .replace("#62deca", "#11685a")
+            .replace("#59e5c4", "#157b66");
+    } else if (theme == 2) {
+        style.replace("#101c2b", "#000000")
+            .replace("#17283b", "#171717")
+            .replace("#e3ebf5", "#ffffff")
+            .replace("#62deca", "#ffed57")
+            .replace("#36516a", "#ffffff")
+            .replace("#253d52", "#ffffff");
+        style += "QDialog#studyStudio QWidget:focus{border:2px solid #ffed57;}";
+    }
+    dialog->setStyleSheet(style);
     auto *root = new QVBoxLayout(dialog);
     root->setContentsMargins(18, 14, 18, 14);
     root->setSpacing(10);
@@ -1251,9 +1278,11 @@ void studio(ResearchPanel *parent, Request request) {
         current->omit = omit->value();
         current->trail = trail->value() * .01;
         *data = std::make_shared<const Request>(*current);
-        watcher->setFuture(QtConcurrent::run([snapshot = *data, cancel, prior, previous] {
-            return compute(snapshot, prior, previous, cancel);
-        }));
+        watcher->setFuture(QtConcurrent::task([snapshot = *data, cancel, prior, previous] {
+                               return compute(snapshot, prior, previous, cancel);
+                           })
+                               .withPriority(1)
+                               .spawn());
     });
     dialog->open();
     run->click();

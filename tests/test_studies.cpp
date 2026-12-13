@@ -130,6 +130,27 @@ TEST_CASE("Preset comparison reuses exactly the displayed strategy and respects 
     CHECK_THROWS(compare_templates(b, {}, &cancel));
     CHECK(compare_templates(history(50), {}).size() < 35);
 }
+TEST_CASE("Rolling windows match scalar cross-products with odd and even lengths") {
+    const auto a = history(201), b = history(201, 1.5);
+    for (int w : {3, 15, 16, 17, 57, 100, 199}) {
+        const auto output = markets({a, b}, w, 0);
+        REQUIRE(output.rolling.size() == 201 - w);
+        for (std::size_t i = 0; i < output.rolling.size(); ++i) {
+            long double sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
+            for (int k = 0; k < w; ++k) {
+                const auto j = i + k;
+                const long double x = a[j + 1].close / a[j].close - 1, y = b[j + 1].close / b[j].close - 1;
+                sx += x;
+                sy += y;
+                xx += x * x;
+                yy += y * y;
+                xy += x * y;
+            }
+            auto expected = (xy - sx * sy / w) / std::sqrt((xx - sx * sx / w) * (yy - sy * sy / w));
+            CHECK(std::abs(output.rolling[i] - expected) < 1e-10);
+        }
+    }
+}
 TEST_CASE("Known corporate events compensate dividend and split but reject late or duplicate data") {
     History b = {{100, 200, 100, 100, 100, 100}, {200, 300, 49, 49, 49, 49}, {300, 400, 50, 50, 50, 50}};
     Action event{200, 150, 2, 2};

@@ -1,18 +1,47 @@
 # Quant Price Live
 
+[![Сборка и проверки](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/ci.yml) [![Выпуск](https://img.shields.io/github/v/release/Archibald02/Vega-C-Novikov)](https://github.com/Archibald02/Vega-C-Novikov/releases/latest)
+
+[Оглавление](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/README.md) · [План из 185 пунктов](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/roadmap.md) · [English](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/english.md)
+
 Quant Price Live показывает котировки и свечи российских акций и проверяет торговые правила на истории. Численные расчёты написаны на C++17, интерфейс на Qt 6.
 
 [Скачать для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest) · [Маршрут защиты](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
 
 [Все 19 требований и тесты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/requirements.md) · [UML и взаимодействие модулей](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/uml.md)
 
+## Быстрый старт на Windows
+
+1. В [Releases](https://github.com/Archibald02/Vega-C-Novikov/releases/latest) выберите Setup либо ZIP. Для переносимой версии распакуйте архив целиком.
+2. Для занятия без сети откройте **START_OFFLINE.cmd**. Для обычного запуска откройте **quant_price_live.exe**. Python нужен только для отдельного научного практикума.
+3. Кнопка **Пример для защиты** открывает опыт с фиксированными результатами. Консольный повтор из папки программы занимает одну команду.
+
+~~~powershell
+.\quant_holdout.exe docs/defense/example.sma
+~~~
+
 ## Начните с ДЕМО
 
 После запуска выберите **ДЕМО студии → Маршрут для новичка**. Нажмите на треугольник на графике, чтобы увидеть причину исполнения. Сравните исходную стратегию с удержанием и проверьте, что произойдёт без лучшего входа. ДЕМО работает без аккаунта и сети. Все сделки виртуальные.
 
-[Практикум и видео](https://archibald02.github.io/Vega-C-Novikov/lab/site/) · [13 разделов студии](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md) · [Модели и формулы](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/models.md) · [Измерения CPU и памяти](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/performance/README.md)
+[Практикум и видео](https://archibald02.github.io/Vega-C-Novikov/lab/site/) · [17 разделов студии](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md) · [Модели и формулы](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/models.md) · [Измерения CPU и памяти](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/performance/README.md)
 
 ![Объяснение исполнения на синтетических свечах](docs/gallery/trades.png)
+
+## Новое в 7.1
+
+| Задача | Куда перейти |
+| --- | --- |
+| Собрать свой экран | Главная → Мои панели. Сохраните до трёх макетов. |
+| Проверить идею | Студия → Сравнить шаблоны. Запустите до 35 вариантов с одинаковыми издержками. |
+| Оценить риск | Студия → Риск и ориентир. Задайте ставку за свечу и инфляцию за период. |
+| Сравнить акции | Студия → Скринер. Сопоставьте разрывы и объёмы, назначьте сектора. |
+| Измерить движение | Нажмите F11 на свечах. Выберите линейку, уровни или канал. |
+| Повторить научный опыт | [Научный практикум](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/science.md) · [Готовая сводка ДЕМО](https://archibald02.github.io/Vega-C-Novikov/lab/demo/report.html) |
+
+![Сравнение риска виртуальных стратегий в ДЕМО](docs/gallery/relative.png)
+
+У разных модулей разные источники и допущения. Новые справочные запросы MOEX проверены на примерах ответов. [Доступность биржевой истории](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/market-study.md) требует отдельной проверки.
 
 ## Опыт из терминала
 
@@ -24,7 +53,7 @@ cmake --build build-cli --config Release --target quant_holdout
 ./build-cli/quant_holdout docs/defense/example.sma
 ```
 
-Для генератора Visual Studio исполняемый файл находится в `build-cli/Release/quant_holdout.exe`. Без аргумента программа читает стандартный ввод. Ожидаемый результат на синтетических свечах DEMO:
+Для генератора Visual Studio исполняемый файл находится в `build-cli/Release/quant_holdout.exe`. Без аргумента программа читает стандартный ввод. На синтетических свечах DEMO ожидается такой результат.
 
 ```text
 Dataset: DEMO
@@ -43,8 +72,8 @@ Buy and hold | -9.4154205600 | 20.1357412971
 
 | Вариант | Как запустить |
 | --- | --- |
-| Установщик `QuantPriceLive-7.0.0-Setup-x64.exe` | Установите для текущего пользователя и откройте Quant Price Live из меню «Пуск». |
-| Архив `QuantPriceLive-7.0.0-Windows-x64.zip` | Распакуйте целиком и запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. |
+| Установщик `QuantPriceLive-7.1.0-Setup-x64.exe` | Установите для текущего пользователя и откройте Quant Price Live из меню «Пуск». |
+| Архив `QuantPriceLive-7.1.0-Windows-x64.zip` | Распакуйте целиком и запустите `quant_price_live.exe` или `START_QUANT_PRICE_LIVE.cmd`. |
 
 В комплекте есть консольная программа и файлы ДЕМО. Для обоих вариантов сверяйте SHA-256 по одноимённому файлу `.sha256`. Установщик не имеет цифровой подписи издателя.
 

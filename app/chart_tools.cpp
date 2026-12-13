@@ -61,7 +61,15 @@ void VisualChart::draw_marks(QPainter &p) {
     };
     for (const auto &m : marks_) {
         auto a = screen(m.a), b = screen(m.b);
-        if (m.type == 2) {
+        if (m.type == 6) {
+            const double half = price_area_.height() * .05;
+            p.drawLine(a - QPointF(0, half), b - QPointF(0, half));
+            p.drawLine(a + QPointF(0, half), b + QPointF(0, half));
+            p.save();
+            p.setPen(QPen(QColor("#f8d070"), 1, Qt::DashLine));
+            p.drawLine(a, b);
+            p.restore();
+        } else if (m.type == 2) {
             p.drawLine(QPointF(price_area_.left(), a.y()), QPointF(price_area_.right(), a.y()));
             p.drawText(QPointF(price_area_.left() + 5, a.y() - 4), QString::number(m.a.y(), 'g', 7));
         } else if (m.type == 3) {
@@ -109,7 +117,7 @@ bool VisualChart::store_marks(const QString &path, bool load) {
         QVector<Mark> candidate;
         for (const auto &item : values) {
             const auto v = item.toArray();
-            if (v.size() != 5 || v[0].toInt() < 1 || v[0].toInt() > 5)
+            if (v.size() != 5 || v[0].toInt() < 1 || v[0].toInt() > 6)
                 return false;
             for (int index : {1, 3})
                 if (v[index].toInt(-1) < 0 || v[index].toInt() >= bars_.size() ||
@@ -185,7 +193,8 @@ void VisualChart::add_tools(QVBoxLayout *layout) {
         auto *mode = new QComboBox;
         mode->setObjectName("chartTool");
         mode->setAccessibleName("Режим мыши");
-        mode->addItems({"Прокрутка", "Линия", "Уровень", "Прямоугольник", "Фибоначчи", "Линейка"});
+        mode->addItems(
+            {"Прокрутка", "Линия", "Уровень", "Прямоугольник", "Фибоначчи", "Линейка", "Канал ±5 % высоты"});
         row->addWidget(mode);
         connect(mode, &QComboBox::currentIndexChanged, this, [this](int i) {
             tool_ = i;
