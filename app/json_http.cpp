@@ -1,4 +1,5 @@
 #include "json_http.hpp"
+#include "moex_tls.hpp"
 #include <QDateTime>
 #include <QCoreApplication>
 #include <QJsonParseError>
@@ -51,6 +52,7 @@ QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest requ
     request.setTransferTimeout(0); // One explicit absolute deadline owns timeout classification.
     if (!body.isEmpty()) request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     const bool blocked = offline_mode();
+    if (!blocked) configure_moex_tls(request);
     auto* reply = blocked ? static_cast<QNetworkReply *>(new OfflineReply(&network))
                           : body.isEmpty() ? network.get(request) : network.post(request, body);
     reply->setReadBufferSize(limits.bytes + 1);

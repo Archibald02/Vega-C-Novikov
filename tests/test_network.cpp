@@ -1,6 +1,10 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 #include "json_http.hpp"
+#include "moex_tls.hpp"
+#include <QCryptographicHash>
+#include <QSslConfiguration>
+#include <QSslSocket>
 #include "market_feed.hpp"
 #include "market_history.hpp"
 #include <QCoreApplication>
@@ -95,6 +99,28 @@ TEST_CASE("HTTP 401 403 429 500 503 and Retry-After do not solicit credentials")
         CHECK(live::http_error_text(r).contains(QStringLiteral("HTTP %1").arg(code)));
     }
     server.handler=[](auto* s,const auto&){respond(s,"{}",429,"Retry-After: 999999\r\n");};CHECK(fetch(server).retry_after_seconds==300);
+}
+TEST_CASE("Embedded MOEX root applies to exactly one HTTPS origin") {
+    const auto original = QSslConfiguration::defaultConfiguration();
+    const auto fingerprint = QByteArrayLiteral("d26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31");
+    QNetworkRequest iss{QUrl("https://iss.moex.com/iss/securities.json")};
+    auto isolated = original;
+    isolated.setCaCertificates({});
+    iss.setSslConfiguration(isolated);
+    live::configure_moex_tls(iss);
+    live::configure_moex_tls(iss);
+    const auto tls = iss.sslConfiguration();
+    REQUIRE(tls.caCertificates().size() == 1);
+    CHECK(tls.caCertificates().front().digest(QCryptographicHash::Sha256).toHex() == fingerprint);
+    CHECK(tls.peerVerifyMode() == QSslSocket::VerifyPeer);
+    for (const char *url : {"https://api.alor.ru/", "https://moex.com/", "https://iss.moex.com.evil.test/",
+                            "http://iss.moex.com/", "https://iss.moex.com:8443/", "https://name@iss.moex.com/"}) {
+        QNetworkRequest unrelated{QUrl(QString::fromLatin1(url))};
+        unrelated.setSslConfiguration(isolated);
+        live::configure_moex_tls(unrelated);
+        CHECK(unrelated.sslConfiguration() == isolated);
+    }
+    CHECK(QSslConfiguration::defaultConfiguration() == original);
 }
 TEST_CASE("Network diagnostics distinguish DNS, TLS and proxy errors") {
     HttpResult result;

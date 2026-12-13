@@ -1,0 +1,4 @@
+#pragma once
+
+// Configured from the official PEM in this directory.
+inline constexpr char moex_root_pem[] = R"qplcert(@QPL_MOEX_ROOT_PEM@)qplcert";
