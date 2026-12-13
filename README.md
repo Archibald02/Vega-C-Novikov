@@ -2,13 +2,13 @@
 
 [![Сборка и проверки](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/ci.yml) [![Выпуск](https://img.shields.io/github/v/release/Archibald02/Vega-C-Novikov)](https://github.com/Archibald02/Vega-C-Novikov/releases/latest)
 
-[Оглавление](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/README.md) · [План из 185 пунктов](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/roadmap.md) · [English](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/english.md)
+[Оглавление](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/README.md), [План из 185 пунктов](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/roadmap.md), [English](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/english.md)
 
 Quant Price Live — учебное приложение на C++17 и Qt 6. В нём можно открыть котировки российских акций, проверить правило на исторических свечах и посмотреть, почему и по какой цене исполнилась виртуальная сделка.
 
-[Скачать для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest) · [Маршрут защиты](docs/defense.md) · [Функциональные требования](#functional-requirements) · [Архитектура](#architecture) · [Тесты и исследования](docs/research.md)
+[Скачать для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest), [Маршрут защиты](docs/defense.md), [Функциональные требования](#functional-requirements), [Архитектура](#architecture), [Тесты и исследования](docs/research.md)
 
-[Все 19 требований и тесты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/requirements.md) · [UML и взаимодействие модулей](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/uml.md)
+[Все 19 требований и тесты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/requirements.md), [UML и взаимодействие модулей](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/uml.md)
 
 ## Быстрый старт на Windows
 
@@ -22,9 +22,9 @@ Quant Price Live — учебное приложение на C++17 и Qt 6. В 
 
 ## Начните с ДЕМО
 
-Откройте **ДЕМО студии → Маршрут для новичка**. На графике выберите треугольник покупки или продажи. Программа покажет условие входа или выхода и цену исполнения. Сравните стратегию с удержанием, затем уберите самый выгодный вход и посмотрите, как изменится результат. Для ДЕМО интернет и аккаунт не нужны.
+Откройте **ДЕМО студии - Маршрут для новичка**. На графике выберите треугольник покупки или продажи. Программа покажет условие входа или выхода и цену исполнения. Сравните стратегию с удержанием, затем уберите самый выгодный вход и посмотрите, как изменится результат. Для ДЕМО интернет и аккаунт не нужны.
 
-[Практикум и видео](https://archibald02.github.io/Vega-C-Novikov/lab/site/) · [17 разделов студии](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md) · [Модели и формулы](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/models.md) · [Измерения CPU и памяти](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/performance/README.md)
+[Практикум и видео](https://archibald02.github.io/Vega-C-Novikov/lab/site/), [17 разделов студии](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md), [Модели и формулы](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/models.md), [Измерения CPU и памяти](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/performance/README.md)
 
 ![Объяснение исполнения на синтетических свечах](docs/gallery/trades.png)
 
@@ -32,12 +32,12 @@ Quant Price Live — учебное приложение на C++17 и Qt 6. В 
 
 | Задача | Куда перейти |
 | --- | --- |
-| Собрать свой экран | Главная → Мои панели. Сохраните до трёх макетов. |
-| Проверить идею | Студия → Сравнить шаблоны. Запустите до 35 вариантов с одинаковыми издержками. |
-| Оценить риск | Студия → Риск и ориентир. Задайте ставку за свечу и инфляцию за период. |
-| Сравнить акции | Студия → Скринер. Сопоставьте разрывы и объёмы, назначьте сектора. |
+| Собрать свой экран | Главная - Мои панели. Сохраните до трёх макетов. |
+| Проверить идею | Студия - Сравнить шаблоны. Запустите до 35 вариантов с одинаковыми издержками. |
+| Оценить риск | Студия - Риск и ориентир. Задайте ставку за свечу и инфляцию за период. |
+| Сравнить акции | Студия - Скринер. Сопоставьте разрывы и объёмы, назначьте сектора. |
 | Измерить движение | Нажмите F11 на свечах. Выберите линейку, уровни или канал. |
-| Повторить научный опыт | [Научный практикум](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/science.md) · [Готовая сводка ДЕМО](https://archibald02.github.io/Vega-C-Novikov/lab/demo/report.html) |
+| Повторить научный опыт | [Научный практикум](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/science.md), [Готовая сводка ДЕМО](https://archibald02.github.io/Vega-C-Novikov/lab/demo/report.html) |
 
 ![Сравнение риска виртуальных стратегий в ДЕМО](docs/gallery/relative.png)
 
@@ -85,7 +85,7 @@ Buy and hold | -9.4154205600 | 20.1357412971
 
 Для повтора фиксированного опыта нажмите на главной странице **Пример для защиты**. Он откроется в отдельном окне.
 
-При ручном запуске в «Исследование → Проект и отчёт → Открыть проект…» выберите `docs/defense/example.qpl.json` из распакованного архива. В разделе «Устойчивость» нажмите «Открыть отложенные 20% истории». На экране появится сравнение SMA и покупки с удержанием. Приложение отмечает просмотр как повторный, поскольку выборку уже открывали для отчёта.
+При ручном запуске в «Исследование - Проект и отчёт - Открыть проект…» выберите `docs/defense/example.qpl.json` из распакованного архива. В разделе «Устойчивость» нажмите «Открыть отложенные 20% истории». На экране появится сравнение SMA и покупки с удержанием. Приложение отмечает просмотр как повторный, поскольку выборку уже открывали для отчёта.
 
 В разделе «Проект и отчёт» экспортируйте PDF. Там же нажмите «Повторить проверки снимка…» и выберите `docs/defense/example.qps.json`. Сообщение «СОВПАЛО» подтверждает повтор расчёта по этому снимку. Краткий отчёт в браузере открывается из `docs/defense/report.html`. [Результаты эксперимента](docs/research.md)
 
@@ -93,14 +93,14 @@ Buy and hold | -9.4154205600 | 20.1357412971
 
 | Задача | Где открыть |
 | --- | --- |
-| Понять причину исполнения и посмотреть месячную доходность | **ДЕМО студии → Сделки на свечах** или **Календарь** |
-| Сравнить ARIMA, три модели волатильности и сценарии риска | **Исследование → Рассчитать → Студия** |
-| Исследовать пары, портфель и устойчивость к издержкам | **Студия → Пары**, **Портфель**, **Устойчивость** |
+| Понять причину исполнения и посмотреть месячную доходность | **ДЕМО студии - Сделки на свечах** или **Календарь** |
+| Сравнить ARIMA, три модели волатильности и сценарии риска | **Исследование - Рассчитать - Студия** |
+| Исследовать пары, портфель и устойчивость к издержкам | **Студия - Пары**, **Портфель**, **Устойчивость** |
 | Посмотреть цены и узнать возраст данных | **Котировки** |
-| Загрузить историю, проверить её и построить графики | **Исследование → Данные → Качество → Анализ** |
-| Настроить правила и оценить результат с учётом издержек | **Исследование → Стратегия → Результат** |
-| Проверить устойчивость на последовательных окнах и отложенном периоде | **Исследование → Устойчивость** |
-| Проиграть свечи на одном виртуальном счёте или собрать несколько акций | **Исследование → Виртуальный счёт** или **Портфель** |
+| Загрузить историю, проверить её и построить графики | **Исследование - Данные - Качество - Анализ** |
+| Настроить правила и оценить результат с учётом издержек | **Исследование - Стратегия - Результат** |
+| Проверить устойчивость на последовательных окнах и отложенном периоде | **Исследование - Устойчивость** |
+| Проиграть свечи на одном виртуальном счёте или собрать несколько акций | **Исследование - Виртуальный счёт** или **Портфель** |
 | Разобраться в издержках, стопах и подборе параметров | **Учебные задания** |
 
 <a name="functional-requirements"></a>
@@ -160,7 +160,7 @@ cmake --build build --config Release --parallel 2
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-[Команды для Windows и Linux, в том числе сборка ядра без Qt](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/project-reference.md#сборка-из-исходников) · [Правила хранения и ограничения транспорта](PRIVACY.md)
+[Команды для Windows и Linux, в том числе сборка ядра без Qt](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/project-reference.md#сборка-из-исходников), [Правила хранения и ограничения транспорта](PRIVACY.md)
 
 <a name="architecture"></a>
 
@@ -172,14 +172,14 @@ ctest --test-dir build -C Release --output-on-failure
 
 | Модуль | Ответственность | Точки входа в код |
 | --- | --- | --- |
-| Студия и расчётные эксперименты | Прогнозы, согласованные активы, повторные прогоны и календарь. | [studio.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/studio.cpp) · [forecast.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/src/forecast.cpp) · [markets.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/src/markets.cpp) · [trials.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/src/trials.cpp) |
-| Приложение и навигация | Запуск Qt, выбор рабочего места, показ состояния и действий пользователя. | [`app/main.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/main.cpp) · [`workspace_navigation.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/workspace_navigation.cpp) |
-| Источники и транспорт | Раздельное получение снимков LAST и истории OHLCV, разбор ответов, тайм-ауты и отмена запросов. | [`market_feed.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_feed.cpp) · [`market_history.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_history.cpp) · [`json_http.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/json_http.cpp) |
-| Контроль качества и история | Проверка и согласование свечей, календарная сверка, ограниченный каталог в RAM и необязательный дисковый кэш. | [`history_manager.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_manager.cpp) · [`history_calendar.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_calendar.cpp) · [`history_disk_cache.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_disk_cache.cpp) |
-| Численное ядро | Расчёты C++17 без зависимости от Qt. Индикаторы, статистика, бэктест, устойчивость и портфель. | [`include/quant/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/include/quant) · [`src/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/src) |
+| Студия и расчётные эксперименты | Прогнозы, согласованные активы, повторные прогоны и календарь. | [studio.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/studio.cpp), [forecast.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/src/forecast.cpp), [markets.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/src/markets.cpp), [trials.cpp](https://github.com/Archibald02/Vega-C-Novikov/blob/main/src/trials.cpp) |
+| Приложение и навигация | Запуск Qt, выбор рабочего места, показ состояния и действий пользователя. | [`app/main.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/main.cpp), [`workspace_navigation.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/workspace_navigation.cpp) |
+| Источники и транспорт | Раздельное получение снимков LAST и истории OHLCV, разбор ответов, тайм-ауты и отмена запросов. | [`market_feed.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_feed.cpp), [`market_history.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/market_history.cpp), [`json_http.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/json_http.cpp) |
+| Контроль качества и история | Проверка и согласование свечей, календарная сверка, ограниченный каталог в RAM и необязательный дисковый кэш. | [`history_manager.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_manager.cpp), [`history_calendar.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_calendar.cpp), [`history_disk_cache.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/history_disk_cache.cpp) |
+| Численное ядро | Расчёты C++17 без зависимости от Qt. Индикаторы, статистика, бэктест, устойчивость и портфель. | [`include/quant/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/include/quant), [`src/`](https://github.com/Archibald02/Vega-C-Novikov/tree/main/src) |
 | Консоль | Читает свечи и параметры опыта из файла или stdin, выводит сравнение моделей в stdout. | [`cli/holdout.cpp`](cli/holdout.cpp) |
-| Исследование и виртуальный счёт | Передача настроек в движок, фоновые расчёты, графики, журнал решений и контроль риска. | [`research_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_panel.cpp) · [`research_workbench.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_workbench.cpp) · [`portfolio_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/portfolio_panel.cpp) |
-| Экспорт и повторение | Локальные проекты, отчёты и проверяемые снимки с параметрами и эталонными результатами. | [`research_snapshot.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_snapshot.cpp) · [`research_experiments.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_experiments.cpp) |
+| Исследование и виртуальный счёт | Передача настроек в движок, фоновые расчёты, графики, журнал решений и контроль риска. | [`research_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_panel.cpp), [`research_workbench.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_workbench.cpp), [`portfolio_panel.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/portfolio_panel.cpp) |
+| Экспорт и повторение | Локальные проекты, отчёты и проверяемые снимки с параметрами и эталонными результатами. | [`research_snapshot.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_snapshot.cpp), [`research_experiments.cpp`](https://github.com/Archibald02/Vega-C-Novikov/blob/main/app/research_experiments.cpp) |
 
 ### Поток данных
 
@@ -193,12 +193,12 @@ ctest --test-dir build -C Release --output-on-failure
 
 | Материал | Содержание |
 | --- | --- |
-| [Студия](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md) · [Проверка истории MOEX](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/market-study.md) | Работа с ДЕМО и доступность реальных данных |
-| [Руководство пользователя](WORKBENCH_GUIDE_RU.md) · [Настройка Windows](GUIDE_WINDOWS_RU.md) | Маршруты по интерфейсу, сценарии работы, установка и сборка. |
-| [Лаборатория](LAB_GUIDE_RU.md) · [Формулы](docs/theory.md) | Определения показателей, исполнение, риск и ограничения моделей. |
-| [Тесты и исследования](docs/research.md) · [Проверки и эталоны](VERIFICATION.md) · [GitHub Actions](https://github.com/Archibald02/Vega-C-Novikov/actions) | Финальная выборка, бенчмарки, численные тесты, сетевые сценарии и проверки интерфейса. |
-| [Справка по проекту](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/project-reference.md) · [Doxygen](https://archibald02.github.io/Vega-C-Novikov/) | Технические инструкции и документация к коду. |
-| [MOEX ISS](https://www.moex.com/a8531) · [Qt 6](https://doc.qt.io/qt-6/) | Официальная документация источника данных и платформы приложения. |
+| [Студия](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/studio.md), [Проверка истории MOEX](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/market-study.md) | Работа с ДЕМО и доступность реальных данных |
+| [Руководство пользователя](WORKBENCH_GUIDE_RU.md), [Настройка Windows](GUIDE_WINDOWS_RU.md) | Маршруты по интерфейсу, сценарии работы, установка и сборка. |
+| [Лаборатория](LAB_GUIDE_RU.md), [Формулы](docs/theory.md) | Определения показателей, исполнение, риск и ограничения моделей. |
+| [Тесты и исследования](docs/research.md), [Проверки и эталоны](VERIFICATION.md), [GitHub Actions](https://github.com/Archibald02/Vega-C-Novikov/actions) | Финальная выборка, бенчмарки, численные тесты, сетевые сценарии и проверки интерфейса. |
+| [Справка по проекту](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/project-reference.md), [Doxygen](https://archibald02.github.io/Vega-C-Novikov/) | Технические инструкции и документация к коду. |
+| [MOEX ISS](https://www.moex.com/a8531), [Qt 6](https://doc.qt.io/qt-6/) | Официальная документация источника данных и платформы приложения. |
 
 ## Итоги проекта
 
@@ -213,4 +213,4 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Автор и лицензия
 
-[Репозиторий](https://github.com/Archibald02/Vega-C-Novikov) · [Выпуски](https://github.com/Archibald02/Vega-C-Novikov/releases) · [История версий](https://github.com/Archibald02/Vega-C-Novikov/blob/main/CHANGELOG.md) · [Лицензия](https://github.com/Archibald02/Vega-C-Novikov/blob/main/LICENSE) · [Сторонние компоненты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/THIRD_PARTY.md)
+[Репозиторий](https://github.com/Archibald02/Vega-C-Novikov), [Выпуски](https://github.com/Archibald02/Vega-C-Novikov/releases), [История версий](https://github.com/Archibald02/Vega-C-Novikov/blob/main/CHANGELOG.md), [Лицензия](https://github.com/Archibald02/Vega-C-Novikov/blob/main/LICENSE), [Сторонние компоненты](https://github.com/Archibald02/Vega-C-Novikov/blob/main/THIRD_PARTY.md)
