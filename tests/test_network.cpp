@@ -87,13 +87,24 @@ TEST_CASE("HTTP JSON success, damaged documents and wrong root") {
         server.handler=[bad](auto* s,const auto&){respond(s,bad);};CHECK(fetch(server).error==HttpResult::Error::InvalidJson);
     }
 }
-TEST_CASE("HTTP 401 403 429 500 and Retry-After do not solicit credentials") {
+TEST_CASE("HTTP 401 403 429 500 503 and Retry-After do not solicit credentials") {
     LocalServer server;
-    for(int code:{401,403,429,500}) {
+    for(int code:{401,403,429,500,503}) {
         server.handler=[code](auto* s,const auto&){respond(s,"{}",code,"Retry-After: 120\r\n");};
         const auto r=fetch(server);CHECK(r.error==HttpResult::Error::Http);CHECK(r.status==code);CHECK(r.retry_after_seconds==120);
+        CHECK(live::http_error_text(r).contains(QStringLiteral("HTTP %1").arg(code)));
     }
     server.handler=[](auto* s,const auto&){respond(s,"{}",429,"Retry-After: 999999\r\n");};CHECK(fetch(server).retry_after_seconds==300);
+}
+TEST_CASE("Network diagnostics distinguish DNS, TLS and proxy errors") {
+    HttpResult result;
+    result.error = HttpResult::Error::Network;
+    result.network_error = QNetworkReply::HostNotFoundError;
+    CHECK(live::http_error_text(result).startsWith("DNS"));
+    result.network_error = QNetworkReply::SslHandshakeFailedError;
+    CHECK(live::http_error_text(result).startsWith("TLS"));
+    result.network_error = QNetworkReply::ProxyAuthenticationRequiredError;
+    CHECK(live::http_error_text(result).contains(QString::number(int(result.network_error))));
 }
 TEST_CASE("Redirects including POST are never followed") {
     LocalServer server;server.handler=[&](auto* s,const auto&){respond(s,"{}",307,"Location: "+server.url("/unexpected-target").toEncoded()+"\r\n");};

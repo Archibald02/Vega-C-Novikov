@@ -12,6 +12,7 @@ struct HttpResult {
     Error error = Error::None;
     int status = 0, retry_after_seconds = 0;
     QJsonDocument document;
+    QNetworkReply::NetworkError network_error = QNetworkReply::NoError;
     bool ok() const { return error == Error::None; }
 };
 struct HttpLimits { qint64 bytes = 1024 * 1024; int deadline_ms = 15000; };

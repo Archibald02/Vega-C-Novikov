@@ -74,6 +74,7 @@ QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest requ
         [reply, state, consume, owner, completed = std::move(completed), cancelled] {
         QObject::disconnect(cancelled);
         HttpResult result;
+        result.network_error = reply->error();
         result.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         bool numeric = false;
         int retry = reply->rawHeader("Retry-After").toInt(&numeric);
@@ -103,16 +104,50 @@ QNetworkReply* request_json(QNetworkAccessManager& network, QNetworkRequest requ
     return reply;
 }
 QString http_error_text(const HttpResult& r) {
-    if (r.status == 429) return QStringLiteral("Лимит запросов источника; повтор будет позже.");
-    if (r.status == 401 || r.status == 403) return QStringLiteral("Источник ограничил публичный доступ. Вводить пароль не нужно.");
+    if (r.status == 429) return QStringLiteral("HTTP 429 • превышен лимит запросов источника.");
+    if (r.status == 401 || r.status == 403)
+        return QStringLiteral("HTTP %1 • источник ограничил доступ.").arg(r.status);
+    if (r.status == 407)
+        return QStringLiteral("HTTP 407 • прокси требует авторизацию.");
+    if (r.error == HttpResult::Error::Http)
+        return r.status >= 500
+                   ? QStringLiteral("HTTP %1 • сервер или промежуточный шлюз не обработал запрос.").arg(r.status)
+                   : QStringLiteral("HTTP %1 • источник отклонил запрос.").arg(r.status);
     switch (r.error) {
     case HttpResult::Error::Timeout: return QStringLiteral("Источник не ответил вовремя. Можно повторить запрос.");
     case HttpResult::Error::TooLarge: return QStringLiteral("Ответ превышает безопасный размер и отклонён.");
     case HttpResult::Error::InvalidJson: return QStringLiteral("Источник вернул некорректный JSON.");
-    case HttpResult::Error::Redirect: return QStringLiteral("Перенаправление отклонено. Проверьте доступность официального API.");
+    case HttpResult::Error::Redirect: return QStringLiteral("HTTP %1 • перенаправление отклонено.").arg(r.status);
     case HttpResult::Error::Offline: return QStringLiteral("Включён автономный режим. Запустите приложение без --offline для доступа к сети.");
     case HttpResult::Error::Cancelled: return QStringLiteral("Запрос отменён.");
-    default: return QStringLiteral("Ошибка сети или источника. Проверьте интернет и повторите позже.");
+    case HttpResult::Error::Network:
+        // Show a fixed description and Qt code. Backend error strings can contain private proxy details.
+        switch (r.network_error) {
+        case QNetworkReply::HostNotFoundError:
+            return QStringLiteral("DNS • не удалось найти адрес сервера (Qt %1).").arg(int(r.network_error));
+        case QNetworkReply::SslHandshakeFailedError:
+            return QStringLiteral("TLS • не удалось установить защищённое соединение (Qt %1).").arg(int(r.network_error));
+        case QNetworkReply::ConnectionRefusedError:
+            return QStringLiteral("Сервер отказал в соединении (Qt %1).").arg(int(r.network_error));
+        case QNetworkReply::RemoteHostClosedError:
+            return QStringLiteral("Сервер закрыл соединение (Qt %1).").arg(int(r.network_error));
+        case QNetworkReply::TimeoutError:
+            return QStringLiteral("Сетевой тайм-аут (Qt %1).").arg(int(r.network_error));
+        case QNetworkReply::ProxyConnectionRefusedError:
+        case QNetworkReply::ProxyConnectionClosedError:
+        case QNetworkReply::ProxyNotFoundError:
+        case QNetworkReply::ProxyTimeoutError:
+        case QNetworkReply::ProxyAuthenticationRequiredError:
+        case QNetworkReply::UnknownProxyError:
+            return QStringLiteral("Ошибка соединения через прокси (Qt %1).").arg(int(r.network_error));
+        case QNetworkReply::ProtocolFailure:
+            return QStringLiteral("Ошибка протокола HTTP (Qt %1).").arg(int(r.network_error));
+        default:
+            return QStringLiteral("Сетевая ошибка (Qt %1).").arg(int(r.network_error));
+        }
+    case HttpResult::Error::None:
+        return {};
     }
+    return QStringLiteral("Неизвестная ошибка подключения.");
 }
 }

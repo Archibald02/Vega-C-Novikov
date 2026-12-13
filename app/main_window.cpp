@@ -230,6 +230,7 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
     auto *api = new QPushButton(QStringLiteral("Как подключиться"));
     connection_ = label(QStringLiteral("Нажмите «Запустить котировки», чтобы получить цены."), "color:#a6bdd1;");
     connection_->setWordWrap(true);
+    connection_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     for (auto *b : {start_, stop_, catalog_button_, api})
         buttons->addWidget(b);
     buttons->addWidget(connection_, 1);
