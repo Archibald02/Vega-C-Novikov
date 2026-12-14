@@ -1,0 +1,49 @@
+const { app } = require('electron')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const timeout = setTimeout(() => app.exit(3), 30000)
+app.once('browser-window-created', (_, win) => {
+  win.webContents.once('did-finish-load', async () => {
+    const evaluate = (script) => win.webContents.executeJavaScript(script)
+    const wait = async (text) => {
+      for (let i = 0; i < 100; i++) {
+        if ((await evaluate('document.body.innerText')).includes(text)) return
+        await new Promise((resolve) => setTimeout(resolve, 60))
+      }
+      throw Error('Missing ' + text)
+    }
+    const click = (label) =>
+      evaluate(
+        '[...document.querySelectorAll("button")].find(b=>b.textContent.includes(' +
+          JSON.stringify(label) +
+          ')).click()',
+      )
+    try {
+      await wait('Попробовать на примере')
+      assert(await evaluate('window.quant.offline && typeof require==="undefined"'))
+      await click('Попробовать на примере')
+      await wait('Проверено свечей — 91')
+      assert.equal(await evaluate('document.querySelectorAll("polyline").length'), 2)
+      assert((await evaluate('document.body.innerText')).includes('9,89'))
+      if (process.env.QPL_SCREENSHOT)
+        fs.writeFileSync(process.env.QPL_SCREENSHOT, (await win.webContents.capturePage()).toPNG())
+      await click('Просадка')
+      await wait('Просадка, %')
+      await click('Разобрать сделки')
+      await wait('772')
+      await click('Аналитика')
+      await wait('KPSS')
+      await click('Устойчивость')
+      await wait('Блочный Bootstrap')
+      await click('Рынок')
+      assert(await evaluate('document.body.innerText.includes("Автономный запуск")'))
+      console.log('Desktop offline smoke passed')
+      clearTimeout(timeout)
+      app.exit(0)
+    } catch (e) {
+      console.error(e)
+      app.exit(1)
+    }
+  })
+})
+require('./main.cjs')

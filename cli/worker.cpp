@@ -1,4 +1,5 @@
 #include "experiment.hpp"
+#include "quant/bootstrap.hpp"
 #include <cmath>
 #include <charconv>
 
@@ -84,6 +85,11 @@ int main(int argc, char **argv) {
         } catch (const std::invalid_argument &) {
             // Degenerate series can still have a valid trading result.
         }
+        const std::vector<quant::Bar> training(x.bars.begin(), x.bars.begin() + x.split);
+        const auto sensitivity = quant::robustness(training, result.frozen);
+        const auto simulation = quant::backtest(training, result.frozen);
+        const auto bootstrap = quant::equity_bootstrap(simulation.equity);
+        const auto rolling = quant::walk_forward(training, x.config, 120, 40);
         std::cout << std::setprecision(17) << R"({"version":1,"fast":)" << rule.fast
                   << R"(,"slow":)" << rule.slow << R"(,"start":)" << start
                   << R"(,"test":)";
@@ -114,6 +120,38 @@ int main(int argc, char **argv) {
         array(quant::acf(stats.log_returns, 10));
         std::cout << R"(,"pacf":)";
         array(quant::pacf(stats.log_returns, 10));
+        std::cout << R"(,"training":)" << simulation.metrics.total_return;
+        std::cout << R"(,"grid":[)";
+        bool comma = false;
+        for (const auto &trial : sensitivity.stability) {
+            if (comma)
+                std::cout << ',';
+            std::cout << '[' << trial.fast << ',' << trial.slow << ',';
+            number(trial.metrics.total_return);
+            std::cout << ']';
+            comma = true;
+        }
+        std::cout << R"(],"stress":)";
+        std::vector<double> stress;
+        for (const auto &trial : sensitivity.stress)
+            stress.push_back(trial.metrics.total_return);
+        array(stress);
+        std::cout << R"(,"bootstrap":)";
+        if (bootstrap.status == quant::BootstrapStatus::Ready)
+            array(std::vector<double>{bootstrap.returns[0], bootstrap.returns[1], bootstrap.returns[2],
+                                      bootstrap.loss_frequency});
+        else
+            std::cout << "null";
+        std::cout << R"(,"folds":[)";
+        comma = false;
+        for (const auto &fold : rolling.folds) {
+            if (comma)
+                std::cout << ',';
+            std::cout << '[' << training.at(fold.test_begin).time << ',' << fold.fast << ',' << fold.slow
+                      << ',' << fold.test_return << ']';
+            comma = true;
+        }
+        std::cout << ']';
         std::cout << "}\n";
         return 0;
     } catch (const std::exception &) {

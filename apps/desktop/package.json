@@ -1,0 +1,27 @@
+{
+  "name": "quant-price-live",
+  "version": "8.0.0-alpha.1",
+  "private": true,
+  "main": "main.cjs",
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.7.0",
+    "playwright": "1.66.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build --base=./",
+    "start": "electron .",
+    "test": "node --test engine.test.cjs",
+    "package": "node package.cjs",
+    "smoke": "electron smoke.cjs --offline"
+  }
+}

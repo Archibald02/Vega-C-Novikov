@@ -1,0 +1,138 @@
+const { spawn } = require('node:child_process')
+const fs = require('node:fs')
+const path = require('node:path')
+const https = require('node:https')
+const tls = require('node:tls')
+const { X509Certificate } = require('node:crypto')
+const root = fs.existsSync(path.join(__dirname, 'example.sma'))
+  ? __dirname
+  : path.resolve(__dirname, '../..')
+const example = path.join(root, root === __dirname ? 'example.sma' : 'docs/defense/example.sma')
+const pem = path.join(
+  root,
+  root === __dirname ? 'moex.pem' : 'app/certificates/russian_trusted_root_ca.pem',
+)
+const demo = fs
+  .readFileSync(example, 'utf8')
+  .trim()
+  .split(/\r?\n/)
+  .slice(3)
+  .map((s) => s.split(/\s+/).map(Number))
+const day = 86400000
+function parseCandles(doc, now) {
+  const { columns, data } = doc.candles
+  const fields = ['begin', 'open', 'high', 'low', 'close', 'volume'].map((k) => columns.indexOf(k))
+  if (fields.includes(-1) || !Array.isArray(data) || data.length > 500) throw Error('format')
+  const bars = []
+  for (const row of data) {
+    if (!Array.isArray(row)) throw Error('format')
+    const [date, ...prices] = fields.map((i) => row[i])
+    if (typeof date !== 'string' || !/^\d{4}-\d\d-\d\d 00:00:00$/.test(date)) throw Error('format')
+    const t = Date.parse(date.slice(0, 10) + 'T00:00:00+03:00')
+    if (
+      !Number.isFinite(t) ||
+      new Date(t + 10800000).toISOString().slice(0, 10) !== date.slice(0, 10) ||
+      !prices.every(Number.isFinite) ||
+      t <= (bars.at(-1)?.[0] ?? 0)
+    )
+      throw Error('format')
+    if (t + day <= now - 1200000) bars.push([t, t + day, ...prices, 10800])
+  }
+  if (bars.length < 80) throw Error('short')
+  return bars
+}
+function history(symbol, signal) {
+  if (!/^[A-Z0-9]{1,12}$/.test(symbol)) throw Error('input')
+  const now = Date.now()
+  const date = (n) => new Date(now + 10800000 - n * day).toISOString().slice(0, 10)
+  const url =
+    'https://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/securities/' +
+    symbol +
+    '/candles.json?iss.meta=off&interval=24&limit=500&from=' +
+    date(365) +
+    '&till=' +
+    date(0)
+  const ca = fs.readFileSync(pem, 'utf8')
+  if (
+    new X509Certificate(ca).fingerprint256.replaceAll(':', '').toLowerCase() !==
+    'd26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31'
+  )
+    throw Error('tls')
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { signal, agent: false, ca: [...tls.rootCertificates, ca] }, (res) => {
+      res.on('error', reject)
+      if (res.statusCode !== 200) {
+        reject(Error(res.statusCode === 429 ? 'limit' : 'http'))
+        res.destroy()
+        return
+      }
+      const chunks = []
+      let bytes = 0
+      res.on('data', (chunk) => {
+        bytes += chunk.length
+        if (bytes > 512 * 1024) res.destroy(Error('format'))
+        else chunks.push(chunk)
+      })
+      res.on('end', () => {
+        try {
+          resolve(parseCandles(JSON.parse(Buffer.concat(chunks).toString()), now))
+        } catch (e) {
+          reject(Error(e.message === 'short' ? 'short' : 'format'))
+        }
+      })
+    })
+    req.on('error', reject)
+  })
+}
+function validate(o) {
+  if (
+    !o ||
+    typeof o.symbol !== 'string' ||
+    !/^[A-Z0-9]{1,12}$/.test(o.symbol) ||
+    typeof o.auto !== 'boolean' ||
+    ![o.fast, o.slow].every(Number.isInteger) ||
+    o.fast < 2 ||
+    o.slow > 100 ||
+    o.fast >= o.slow ||
+    ![o.fee, o.spread, o.slip].every((x) => Number.isFinite(x) && x >= 0 && x <= 100)
+  )
+    throw Error('input')
+}
+function calculate(binary, bars, o, signal) {
+  validate(o)
+  signal.throwIfAborted()
+  const split = Math.floor(bars.length * 0.8)
+  const input =
+    [
+      'QPL-SMA-1',
+      [o.symbol, bars.length, split, 5].join(' '),
+      [100000, o.fee / 10000, 0, o.spread, o.slip, 1, 1, 0.01].join(' '),
+      ...bars.map((b) => b.join(' ')),
+    ].join('\n') + '\n'
+  return new Promise((resolve, reject) => {
+    const args = o.auto ? ['v1'] : ['v1', String(o.fast), String(o.slow)]
+    const child = spawn(binary, args, { signal, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    const output = []
+    let bytes = 0
+    child.on('error', reject)
+    child.stdin.on('error', () => {
+      child.kill()
+      reject(Error('worker'))
+    })
+    child.stdout.on('data', (chunk) => {
+      bytes += chunk.length
+      if (bytes > 4 * 1024 * 1024) child.kill()
+      else output.push(chunk)
+    })
+    child.on('close', (code) => {
+      if (code !== 0 || signal.aborted || bytes > 4 * 1024 * 1024) return reject(Error('worker'))
+      try {
+        resolve(JSON.parse(Buffer.concat(output).toString()))
+      } catch {
+        reject(Error('worker'))
+      }
+    })
+    child.stdin.end(input)
+  })
+}
+module.exports = { demo, parseCandles, history, validate, calculate }

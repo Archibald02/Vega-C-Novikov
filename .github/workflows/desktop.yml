@@ -1,0 +1,61 @@
+name: Electron desktop alpha
+on:
+  push:
+    paths:
+      - 'apps/desktop/**'
+      - 'cli/**'
+      - 'src/**'
+      - 'include/**'
+      - 'tests/worker.py'
+      - 'docs/defense/example.sma'
+      - 'app/certificates/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-alpha:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build standalone C++ worker
+        run: |
+          cmake -S . -B build-desktop -A x64 -DBUILD_GUI=OFF -DBUILD_TESTING=OFF -DBUILD_BENCHMARKS=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build-desktop --config Release --target quant_worker --parallel 2
+          python tests/worker.py build-desktop/Release/quant_worker.exe
+      - name: Verify renderer, IPC and offline example
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit 1 }
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE) { exit 1 }
+          npm run build
+          if ($LASTEXITCODE) { exit 1 }
+          npm test
+          if ($LASTEXITCODE) { exit 1 }
+          npm run smoke
+          if ($LASTEXITCODE) { exit 1 }
+          npm run package
+      - name: Check portable layout and worker
+        run: |
+          $dir = 'build-desktop/QuantPriceLive'
+          foreach ($file in @('QuantPriceLive.exe','resources/app/dist/index.html','resources/app/moex.pem','resources/app/example.sma','START_OFFLINE.cmd')) {
+            if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
+          }
+          python tests/worker.py "$dir/resources/quant_worker.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive -Path $dir -DestinationPath QuantPriceLive-8.0-alpha1-Windows-x64.zip
+          (Get-FileHash QuantPriceLive-8.0-alpha1-Windows-x64.zip).Hash | Out-File SHA256.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuantPriceLive-8.0-alpha1-Windows-x64
+          path: |
+            QuantPriceLive-8.0-alpha1-Windows-x64.zip
+            SHA256.txt
+          if-no-files-found: error

@@ -13,3 +13,4 @@ __pycache__/
 # Explicit private virtual-account exports and atomic-write/backup sidecars
 *.qpa.json
 *.qpa.json.*
+node_modules/

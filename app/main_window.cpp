@@ -428,7 +428,7 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
     connect(&feed_, &MarketFeed::status_changed, this,
             [this](const QString &s) { text_if_changed(connection_, s); });
     connect(&feed_, &MarketFeed::waiting_for_data, this, [this] {
-        quotes_nav_->setText(QStringLiteral("Котировки • нет обновлений ▾"));
+        quotes_nav_->setToolTip(QStringLiteral("Нет новых котировок. Подробности в разделе котировок."));
     });
     connect(&feed_, &MarketFeed::diagnostic, this, [this](int kind, int count) {
         if (kind == 0)
@@ -823,8 +823,8 @@ void MainWindow::save_settings() {
     }
 }
 void MainWindow::set_controls(bool connected) {
-    quotes_nav_->setText(connected ? QStringLiteral("Котировки • ожидание ▾")
-                                   : QStringLiteral("Котировки ▾"));
+    quotes_nav_->setToolTip(connected ? QStringLiteral("Ожидаем первую котировку")
+                                      : QStringLiteral("Получение котировок отключено"));
     provider_->setEnabled(!connected && !offline_mode());
     symbols_->setEnabled(!connected);
     window_->setEnabled(!connected);
@@ -927,7 +927,7 @@ void MainWindow::receive(const Quote &q) {
             return;
         }
     }
-    quotes_nav_->setText(QStringLiteral("Котировки • получены цены ▾"));
+    quotes_nav_->setToolTip(QStringLiteral("Цены получены. Время данных указано в таблице."));
     row.received = QDateTime::currentMSecsSinceEpoch();
     row.quote = q;
     row.dirty = true;
