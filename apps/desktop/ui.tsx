@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Market } from './market'
 import { z } from 'zod'
 import './ui.css'
 
@@ -38,10 +39,19 @@ const defaults = { symbol: 'DEMO', auto: true, fast: 5, slow: 20, fee: 5, spread
 type Settings = typeof defaults
 declare global {
   interface Window {
-    quant: { offline: boolean; study: (s: Settings) => Promise<unknown>; cancel: () => void }
+    quant: {
+      quotes: (s: string[]) => Promise<unknown>
+      stopQuotes: () => void
+      offline: boolean
+      study: (s: Settings) => Promise<unknown>
+      cancel: () => void
+    }
   }
 }
 const errors: Record<string, string> = {
+  symbols: 'Укажите от 1 до 20 разных тикеров латинскими буквами и цифрами.',
+  timeout: 'MOEX не ответила за 12 секунд. Опрос остановлен.',
+  dns: 'Не удалось определить адрес iss.moex.com. Проверьте соединение и настройки DNS.',
   network: 'Не удалось связаться с MOEX. Проверьте подключение или откройте ДЕМО.',
   http: 'MOEX отклонила запрос. Проверьте тикер и повторите позже.',
   tls: 'Не удалось проверить сертификат MOEX. Проверьте дату и время Windows. Проверка TLS остаётся включённой.',
@@ -448,6 +458,11 @@ function App() {
     fail('')
   }
   async function run(options: Settings) {
+    if (options === defaults && o === defaults && result) {
+      mark(true)
+      go(3)
+      return
+    }
     const id = ++revision.current
     edit(options)
     working(true)
@@ -471,6 +486,8 @@ function App() {
         throw Error()
       const key = options.symbol + '-' + r.dates.at(-1)
       mark(opened.current.has(key))
+      if (opened.current.size >= 256 && !opened.current.has(key))
+        opened.current.delete(opened.current.values().next().value!)
       opened.current.add(key)
       set(r)
       go(3)
@@ -506,7 +523,13 @@ function App() {
       </aside>
       <main>
         <div className="top">
-          <span className="badge">{demo ? 'ДЕМО / Синтетические цены' : 'MOEX ISS / С задержкой'}</span>
+          <span className="badge">
+            {tab === 1 && !window.quant.offline
+              ? 'Рынок / MOEX ISS с задержкой'
+              : demo
+                ? 'ДЕМО / Синтетические цены'
+                : 'MOEX ISS / С задержкой'}
+          </span>
           <span>Только виртуальные сделки</span>
         </div>
         <div className="body">
@@ -567,6 +590,15 @@ function App() {
                     )}
                   </div>
                 </>
+              )}
+              {tab === 1 && !window.quant.offline && (
+                <Market
+                  errors={errors}
+                  pick={(symbol) => {
+                    change({ symbol })
+                    go(2)
+                  }}
+                />
               )}
               {tab === 1 && (
                 <article>

@@ -52,6 +52,9 @@ function history(symbol, signal) {
     date(365) +
     '&till=' +
     date(0)
+  return request(url, signal, (doc) => parseCandles(doc, now))
+}
+function request(url, signal, parse) {
   const ca = fs.readFileSync(pem, 'utf8')
   if (
     new X509Certificate(ca).fingerprint256.replaceAll(':', '').toLowerCase() !==
@@ -75,7 +78,7 @@ function history(symbol, signal) {
       })
       res.on('end', () => {
         try {
-          resolve(parseCandles(JSON.parse(Buffer.concat(chunks).toString()), now))
+          resolve(parse(JSON.parse(Buffer.concat(chunks).toString())))
         } catch (e) {
           reject(Error(e.message === 'short' ? 'short' : 'format'))
         }
@@ -136,3 +139,71 @@ function calculate(binary, bars, o, signal) {
   })
 }
 module.exports = { demo, parseCandles, history, validate, calculate }
+
+function symbolsValid(symbols) {
+  return (
+    Array.isArray(symbols) &&
+    symbols.length > 0 &&
+    symbols.length <= 20 &&
+    symbols.every((s) => typeof s === 'string' && /^[A-Z0-9]{1,12}$/.test(s)) &&
+    new Set(symbols).size === symbols.length
+  )
+}
+function parseQuotes(doc, symbols, now) {
+  const { columns, data } = doc.marketdata
+  if (!Array.isArray(columns) || !Array.isArray(data) || data.length > 500) throw Error('format')
+  const [id, last, bid, ask, change, time] = [
+    'SECID',
+    'LAST',
+    'BID',
+    'OFFER',
+    'LASTTOPREVPRICE',
+    'SYSTIME',
+  ].map((k) => columns.indexOf(k))
+  if ([id, last, time].includes(-1)) throw Error('format')
+  const price = (v) => (Number.isFinite(v) && v > 0 && v <= 1e12 ? v : null)
+  const result = new Map()
+  for (const row of data) {
+    if (!Array.isArray(row)) continue
+    const symbol = row[id],
+      stamp = row[time]
+    if (
+      !symbols.includes(symbol) ||
+      !price(row[last]) ||
+      typeof stamp !== 'string' ||
+      !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(stamp)
+    )
+      continue
+    const t = Date.parse(stamp.replace(' ', 'T') + '+03:00')
+    if (
+      !Number.isFinite(t) ||
+      t > now + 300000 ||
+      t < 0 ||
+      new Date(t + 10800000).toISOString().slice(0, 19).replace('T', ' ') !== stamp
+    )
+      continue
+    if (result.has(symbol) && result.get(symbol).stamp >= stamp) continue
+    result.set(symbol, {
+      symbol,
+      last: row[last],
+      bid: price(row[bid]),
+      ask: price(row[ask]),
+      change: Number.isFinite(row[change]) ? row[change] : null,
+      stamp,
+    })
+  }
+  return {
+    quotes: symbols.filter((s) => result.has(s)).map((s) => result.get(s)),
+    missing: symbols.filter((s) => !result.has(s)),
+  }
+}
+function quotes(symbols, signal) {
+  if (!symbolsValid(symbols)) throw Error('symbols')
+  const url =
+    'https://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off&iss.only=marketdata&marketdata.columns=SECID,LAST,BID,OFFER,LASTTOPREVPRICE,SYSTIME&securities=' +
+    symbols.join(',')
+  return request(url, signal, (doc) => parseQuotes(doc, symbols, Date.now()))
+}
+module.exports.quotes = quotes
+module.exports.parseQuotes = parseQuotes
+module.exports.symbolsValid = symbolsValid

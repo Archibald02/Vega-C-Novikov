@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, session } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { demo, history, calculate, validate } = require('./engine.cjs')
+const { quotes, demo, history, calculate, validate } = require('./engine.cjs')
 const index = pathToFileURL(path.join(__dirname, 'dist/index.html')).href
 const exe = 'quant_worker' + (process.platform === 'win32' ? '.exe' : '')
 const binary = app.isPackaged
@@ -19,7 +19,38 @@ function trusted(e) {
     e.senderFrame.url === index
   )
 }
+let quoteController,
+  nextPoll = 0
+function errorCode(err) {
+  if (/CERT|TLS|SSL|ISSUER/.test(err.code || '')) return 'tls'
+  if (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN') return 'dns'
+  return ['symbols', 'worker', 'short', 'input', 'http', 'limit', 'format', 'tls'].includes(err.message)
+    ? err.message
+    : 'network'
+}
+ipcMain.on('stop-quotes', (e) => {
+  if (trusted(e)) quoteController?.abort()
+})
+ipcMain.handle('quotes', async (e, symbols) => {
+  if (!trusted(e) || offline) return { error: 'offline' }
+  if (quoteController) return { error: 'busy' }
+  if (Date.now() < nextPoll) return { error: 'limit' }
+  const controller = (quoteController = new AbortController())
+  const timer = setTimeout(() => controller.abort(), 12000)
+  try {
+    const data = quotes(symbols, controller.signal)
+    nextPoll = Date.now() + 5000
+    return await data
+  } catch (err) {
+    if (err.message === 'limit') nextPoll = Date.now() + 60000
+    return { error: controller.signal.aborted ? 'timeout' : errorCode(err) }
+  } finally {
+    clearTimeout(timer)
+    quoteController = null
+  }
+})
 function cancel() {
+  quoteController?.abort()
   active?.abort()
 }
 ipcMain.on('cancel', (e) => {
@@ -41,13 +72,8 @@ ipcMain.handle('study', async (e, o) => {
     return await calculate(binary, bars, o, controller.signal)
   } catch (err) {
     if (controller.signal.aborted) return { error: 'cancel' }
-    if (/CERT|TLS|SSL|ISSUER/.test(err.code || '')) return { error: 'tls' }
-    if (err.code === 'ENOENT') return { error: 'worker' }
-    return {
-      error: ['worker', 'short', 'input', 'http', 'limit', 'format', 'tls'].includes(err.message)
-        ? err.message
-        : 'network',
-    }
+    if (err.message === 'limit') lastRequest = Date.now() + 55000
+    return { error: err.code === 'ENOENT' ? 'worker' : errorCode(err) }
   } finally {
     clearTimeout(timer)
     active = null

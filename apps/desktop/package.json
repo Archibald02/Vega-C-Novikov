@@ -22,6 +22,6 @@
     "start": "electron .",
     "test": "node --test engine.test.cjs",
     "package": "node package.cjs",
-    "smoke": "electron smoke.cjs --offline"
+    "smoke": "electron smoke.cjs --offline && electron market-smoke.cjs"
   }
 }

@@ -389,3 +389,6 @@ progress {
   width: 100%;
   fill: var(--accent);
 }
+input.symbols:not([type='checkbox']) {
+  max-width: 100%;
+}
