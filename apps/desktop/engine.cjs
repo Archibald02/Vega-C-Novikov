@@ -122,6 +122,15 @@ function calculate(binary, bars, o, signal) {
       throw Error('input')
     args[0] = 'v2'
     args.push(o.rules.join(' '))
+    if (o.visual) {
+      const {controls, groups} = o.visual
+      const valid = (row,n) => Array.isArray(row) && row.length === n && row.every(Number.isFinite)
+      if (o.rules[0] !== -1 || o.rules[8] || o.rules[12] || !valid(controls,7) ||
+          !Array.isArray(groups) || groups.length !== 2 || groups.some(g =>
+            !Array.isArray(g) || g.length !== 4 || g.some(row => !valid(row,8)))) throw Error('input')
+      args[0] = 'v3'
+      args.push([...controls.map((v,i) => i < 4 ? v : v/100), ...groups.flat(2)].join(' '))
+    }
   }
   return execute(binary, args, input, signal)
 }
@@ -177,25 +186,25 @@ function parseQuotes(doc, symbols, now) {
   if ([id, last, time].includes(-1)) throw Error('format')
   const price = (v) => (Number.isFinite(v) && v > 0 && v <= 1e12 ? v : null)
   const result = new Map()
+  let rejected = 0, duplicates = 0
   for (const row of data) {
-    if (!Array.isArray(row)) continue
+    if (!Array.isArray(row)) { rejected++; continue }
     const symbol = row[id],
       stamp = row[time]
+    if (!symbols.includes(symbol)) continue
     if (
-      !symbols.includes(symbol) ||
       !price(row[last]) ||
       typeof stamp !== 'string' ||
       !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(stamp)
-    )
-      continue
+    ) { rejected++; continue }
     const t = Date.parse(stamp.replace(' ', 'T') + '+03:00')
     if (
       !Number.isFinite(t) ||
       t > now + 300000 ||
       t < 0 ||
       new Date(t + 10800000).toISOString().slice(0, 19).replace('T', ' ') !== stamp
-    )
-      continue
+    ) { rejected++; continue }
+    if (result.has(symbol)) duplicates++
     if (result.has(symbol) && result.get(symbol).stamp >= stamp) continue
     result.set(symbol, {
       symbol,
@@ -208,6 +217,7 @@ function parseQuotes(doc, symbols, now) {
   }
   return {
     quotes: symbols.filter((s) => result.has(s)).map((s) => result.get(s)),
+    rejected, duplicates,
     missing: symbols.filter((s) => !result.has(s)),
   }
 }
@@ -264,13 +274,23 @@ async function basket(binary, o, offline, signal, fetchBars = history) {
       o.stop,
     ].join(' '),
   ]
+  if (o.sectors) {
+    if (!Array.isArray(o.sectors) || o.sectors.length !== 3 ||
+        ![o.cap,o.groupCap].every(Number.isInteger) || o.cap < 1 || o.cap > 80 ||
+        o.groupCap < 0 || o.groupCap > 100 || o.sectors.some(row => !Array.isArray(row) ||
+          row.length !== 4 || !row.every(Number.isFinite) ||
+          ![row[0],row[1],row[3]].every(Number.isInteger))) throw Error('input')
+    input.push([o.cap/100, o.groupCap/100].join(' '))
+  }
   for (let i = 0; i < 3; i++) {
     signal.throwIfAborted()
     const symbol = o.demo ? ['DEMOA', 'DEMOB', 'DEMOC'][i] : o.symbols[i]
     const bars = o.demo ? syntheticSeries(i) : await fetchBars(symbol, signal)
-    input.push(symbol + ' ' + bars.length, ...bars.map((b) => b.join(' ')))
+    input.push(symbol + ' ' + bars.length)
+    if (o.sectors) input.push(o.sectors[i].join(' '))
+    input.push(...bars.map((b) => b.join(' ')))
   }
-  return execute(binary, ['basket1'], input.join('\n') + '\n', signal)
+  return execute(binary, [o.sectors ? 'basket2' : 'basket1'], input.join('\n') + '\n', signal)
 }
 module.exports.basket = basket
 module.exports.syntheticSeries = syntheticSeries

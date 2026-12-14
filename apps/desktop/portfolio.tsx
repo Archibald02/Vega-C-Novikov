@@ -36,6 +36,7 @@ const schema = z.object({
   positions: z.array(
     z.object({
       symbol: z.string(),
+      dividends: z.number(),
       weight: z.number(),
       units: z.number(),
       value: z.number(),
@@ -51,6 +52,9 @@ const initial = {
   demo: true,
   symbols: ['SBER', 'GAZP', 'LKOH'],
   mode: 0,
+  cap: 80,
+  groupCap: 0,
+  sectors: [[1,0,0,1],[2,0,0,1],[3,0,0,1]],
   rebalance: 20,
   fee: 5,
   daily: 5,
@@ -70,7 +74,9 @@ const methods = [
 const f = (v: number) => v.toLocaleString('ru-RU', { maximumFractionDigits: 2 })
 const pct = (v: number | null) => (v === null ? '—' : f(v * 100) + ' %')
 const when = (v: number) => new Date(v).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })
-const rules: [keyof Omit<typeof initial, 'demo' | 'symbols'>, string, number, number][] = [
+const rules: [keyof Omit<typeof initial, 'demo' | 'symbols' | 'sectors'>, string, number, number][] = [
+  ['cap','Максимум на бумагу, %',1,80],
+  ['groupCap','Максимум на отрасль, %, 0 отключает',0,100],
   ['rebalance', 'Ребалансировка, свечей', 0, 500],
   ['fee', 'Комиссия, б.п.', 0, 100],
   ['loss', 'Лимит просадки, %', 1, 100],
@@ -124,7 +130,7 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
       if (error.success) {
         say(
           error.data.error === 'worker'
-            ? 'Проверьте лимиты и пересечение историй. Требуется 80 общих свечей.'
+            ? 'Проверьте лимиты, день события и пересечение историй. Требуется 80 общих свечей.'
             : errors[error.data.error] || errors.network,
         )
         return
@@ -141,7 +147,7 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
   return (
     <>
       <p>
-        Начальный капитал 100 000 ₽. В акции распределяем 80%, остальную сумму оставляем в резерве. Веса
+        Начальный капитал 100 000 ₽. В акции распределяем до 80%, остальную сумму оставляем в резерве. Веса
         определяем по первым 80% общих свечей, проверяем на последних 20%.
       </p>
       <article>
@@ -219,6 +225,27 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
               выход происходит на следующем общем открытии, если оно есть. Лот 1, шаг цены 0,01 ₽. Спред
               и проскальзывание по 2 б.п.
             </p>
+          </details>
+          <details>
+            <summary>Отрасли, дивиденды и дробления</summary>
+            <p>Укажите одинаковый номер отрасли для связанных бумаг. Лимиты задаются в разделе риска.
+              Превышение пропорционально уменьшает целевые доли, остаток остаётся в деньгах.</p>
+            <p>Ручной сценарий, без проверки биржей. День 1 означает первую общую свечу после подбора.
+              Ноль отключает событие. Дивиденд начисляется на прежние акции перед открытием.
+              Для дробления используйте исходные цены с уже отражённым падением цены за акцию.
+              В ДЕМО цена автоматически не меняется.</p>
+            {o.sectors.map((row,j)=><fieldset key={j}>
+              <legend>{o.demo ? ['DEMOA','DEMOB','DEMOC'][j] : o.symbols[j]}</legend>
+              <div className="fields">
+                {['Номер отрасли','День события','Дивиденд на акцию, ₽','Новых акций за одну'].map((title,k)=>
+                  <label key={k}>{title}<input type="number" min={[1,0,0,1][k]} max={[12,100,1000000,100][k]}
+                    step={k===2 ? 0.01 : 1} value={row[k]} onChange={e=>{
+                      const sectors=structuredClone(o.sectors)
+                      sectors[j][k]=+e.target.value
+                      change({sectors})
+                    }}/></label>)}
+              </div>
+            </fieldset>)}
           </details>
           <button className="primary" onClick={() => start()}>
             Рассчитать портфель
@@ -374,6 +401,11 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
                 ))}
               </tbody>
             </table>
+            <p>Целевой резерв {pct(1-r.positions.reduce((sum,p)=>sum+p.weight,0))}.</p>
+            {r.positions.map((p,j)=>o.sectors[j][1] > 0 && <p key={p.symbol}>
+              {p.symbol}, день {o.sectors[j][1]}, начислено {f(p.dividends)} ₽,
+              коэффициент дробления {o.sectors[j][3]}.
+            </p>)}
             <p>
               «Исключено» показывает число свечей бумаги без общего интервала для всей корзины. Комиссии{' '}
               {f(r.fees)} ₽. Оборот к стартовому капиталу {pct(r.turnover)}. Доходность после учёта

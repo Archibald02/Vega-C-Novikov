@@ -136,24 +136,47 @@ inline V diagnostics(V r) {
 } // namespace series_lab
 
 namespace series_lab {
-// A two-state Gaussian Markov filter with fixed transition probabilities.
 // Estimate variance on the training prefix, never smooth with future returns.
-inline V regimes(const V &r, std::size_t train) {
+// Two normal variances around a common training mean. Maximize the forward
+// likelihood on a finite grid; the holdout updates probabilities only.
+inline V regimes(const V &r, std::size_t train, V &parameters) {
+    parameters.clear();
+    if (train < 30 || train > r.size())
+        return {};
     const double mu = std::accumulate(r.begin(), r.begin() + train, 0.) / train;
     double s = 0;
     for (std::size_t i = 0; i < train; ++i)
         s += (r[i] - mu) * (r[i] - mu) / train;
     if (s < 1e-18)
         return {};
-    double high = .5;
+    auto filter = [&](double up, double down, double low_var, double high_var, V *out) {
+        double p = up / (up + down), likelihood = 0;
+        for (std::size_t t = 0; t < (out ? r.size() : train); ++t) {
+            const double prior = (1 - p) * up + p * (1 - down);
+            const double d = (r[t] - mu) * (r[t] - mu);
+            const double a = std::log(1 - prior) - .5 * (std::log(low_var) + d / low_var);
+            const double b = std::log(prior) - .5 * (std::log(high_var) + d / high_var);
+            const double total = std::max(a, b) + std::log1p(std::exp(-std::abs(a - b)));
+            p = std::exp(b - total);
+            likelihood += total;
+            if (out)
+                out->push_back(p);
+        }
+        return likelihood;
+    };
+    double best = -1e300;
+    for (double up : {.01, .05, .15, .3})
+        for (double down : {.01, .05, .15, .3})
+            for (double lo : {.25, .5, .85})
+                for (double hi : {1.15, 2., 4.}) {
+                    const double score = filter(up, down, lo * s, hi * s, nullptr);
+                    if (score > best) {
+                        best = score;
+                        parameters = {up, down, lo * s, hi * s};
+                    }
+                }
     V filtered;
-    for (double v : r) {
-        const double prior = .05 + .9 * high;
-        const double d = (v - mu) * (v - mu) / s;
-        const double log_ratio = .5 * std::log(.5 / 2.) + .5 * d * (2. - .5);
-        high = 1 / (1 + ((1 - prior) / prior) * std::exp(-log_ratio));
-        filtered.push_back(high);
-    }
+    filter(parameters[0], parameters[1], parameters[2], parameters[3], &filtered);
     return filtered;
 }
 // For each slope the pinball-optimal intercept is an empirical quantile.

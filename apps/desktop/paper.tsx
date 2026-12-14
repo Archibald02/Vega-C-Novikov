@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { account, checkpoint, mark, pause, restore, tick } from './ledger'
+import { z } from 'zod'
+import { account, dailyUpdate, checkpoint, mark, pause, restore, tick } from './ledger'
 import { response } from './market'
 
 const money = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' ₽'
@@ -16,7 +17,8 @@ export function Paper({ visible, errors }: { visible: boolean; errors: Record<st
     say(message)
   }
   function step() {
-    set(old => tick(old, old.count + 1, demoPrice(old.count)))
+    set(old => tick(old, old.count + 1, demoPrice(old.count),
+      old.daily ? demoPrice(old.count-1) : demoPrice(old.count)))
   }
   useEffect(() => {
     if (!running) return
@@ -31,6 +33,21 @@ export function Paper({ visible, errors }: { visible: boolean; errors: Record<st
     let active = true, timer = 0
     async function refresh() {
       try {
+        if (a.daily) {
+          const data = await window.quant.daily(a.symbol)
+          if (!active) return
+          const error = z.object({error:z.string()}).safeParse(data)
+          if (error.success) return stop(errors[error.data.error] || errors.network)
+          const bars = z.array(z.array(z.number()).length(8)).min(20).max(500).parse(data)
+          if (bars.some((b,i) => b[1]-b[0] !== 86400000 || (i>0 && b[0]<bars[i-1][1]) ||
+            b[1]>Date.now() || b[2]<0.01 || b[5]<0.01 || b[3]<Math.max(b[2],b[5]) ||
+            b[4]>Math.min(b[2],b[5]) || b[4]<=0 || b[3]>1e12 || b[6]<0)) return stop(errors.format)
+          set(old => dailyUpdate(old,bars))
+          say('Последний доступный день ' + new Date(bars.at(-1)![0]).toLocaleDateString('ru-RU',
+            {timeZone:'Europe/Moscow'}) + '. Новая проверка через 15 минут.')
+          timer = window.setTimeout(refresh, 900000)
+          return
+        }
         const raw = await window.quant.quotes([a.symbol])
         if (!active) return
         const parsed = response.safeParse(raw)
@@ -58,7 +75,7 @@ export function Paper({ visible, errors }: { visible: boolean; errors: Record<st
       window.clearTimeout(timer)
       window.quant.stopQuotes()
     }
-  }, [running, visible, a.symbol, a.stopped, demo, errors])
+  }, [running, visible, a.symbol, a.stopped, a.daily, demo, errors])
   const [reading, read] = useState(false)
   async function open(file: File) {
     read(true)
@@ -70,7 +87,7 @@ export function Paper({ visible, errors }: { visible: boolean; errors: Record<st
         return
       }
       set(saved)
-      say('Счёт из файла, подлинность не проверена. Для сигнала потребуется 20 новых снимков.')
+      say('Счёт из файла, подлинность не проверена. Для сигнала средние рассчитываются заново.')
     } catch {
       say('Файл счёта повреждён или не поддерживается.')
     } finally {
@@ -93,6 +110,10 @@ export function Paper({ visible, errors }: { visible: boolean; errors: Record<st
       <p>Только учебные сделки. Стартовый капитал 100 000 ₽. При уходе из раздела счёт встанет на паузу.
         При закрытии приложения история исчезнет.</p>
       <div className="choices">
+        <label>Режим <select disabled={locked} value={+a.daily} onChange={e=>set({...a,daily:!!+e.target.value})}>
+          <option value={0}>Снимки LAST</option>
+          <option value={1}>Закрытые дневные свечи</option>
+        </select></label>
         <label>Инструмент <input disabled={locked} value={a.symbol} maxLength={12}
           onChange={e => set({ ...a, symbol: e.target.value.toUpperCase() })} /></label>
         <label>На вход, % <select disabled={locked} value={a.allocation}
@@ -115,7 +136,7 @@ export function Paper({ visible, errors }: { visible: boolean; errors: Record<st
         <button className="primary" disabled={reading || a.stopped || !/^[A-Z0-9]{1,12}$/.test(a.symbol) || (!demo && window.quant.offline)}
           onClick={() => { ask(false); if (running) stop('Пауза'); else { say(''); run(true) } }}>
           {running ? 'Пауза' : a.count ? 'Продолжить счёт' : 'Запустить счёт'}</button>
-        {demo && <button disabled={reading || running || a.stopped} onClick={() => { ask(false); step() }}>Один снимок</button>}
+        {demo && <button disabled={reading || running || a.stopped} onClick={() => { ask(false); step() }}>{a.daily ? 'Одна свеча' : 'Один снимок'}</button>}
         <button className="halt" disabled={reading || a.stopped} onClick={() => stop('Аварийная остановка', true)}>Аварийный стоп</button>
         {!reading && !running && <button onClick={() => ask(!confirm)}>{confirm ? 'Отмена' : 'Новый счёт'}</button>}
       </div>
@@ -133,11 +154,15 @@ export function Paper({ visible, errors }: { visible: boolean; errors: Record<st
       {confirm && <p>Удалить позицию и журнал этого счёта? <button onClick={() => {
         set(account()); ask(false); say('')
       }}>Сбросить счёт</button></p>}
-      <p role="status">{a.stopped ? 'Счёт остановлен' : running ? 'Идёт опрос' : 'На паузе'}, принято снимков {a.count}. {status}</p>
+      <p role="status">{a.stopped ? 'Счёт остановлен' : running ? 'Идёт опрос' : 'На паузе'}, принято {a.daily ? 'свечей' : 'снимков'} {a.count}. {status}</p>
       <details><summary>Как принимаются решения</summary>
+        {a.daily ? <p>Решение принимается по SMA 5 и 20 на закрытии. Когда придёт следующая закрытая
+          свеча, сделка будет смоделирована по её открытию. Расходы 0,03 % против сделки и 0,05 % комиссии.
+          Для MOEX опрос раз в 15 минут. История нужна для расчёта средних, пропущенные сделки
+          не восстанавливаются. В ДЕМО одна секунда соответствует дню.</p> :
         <p>Если SMA 5 выше SMA 20, покупаем. Иначе выходим. Средние строятся по последним снимкам,
           а не по свечам. Исполнение по следующему новому LAST с поправкой 0,03 % против сделки и комиссией 0,05 %.
-          Размер лота условно равен одной акции. Интервал ДЕМО 1 секунда, MOEX 30 секунд.</p>
+          Размер лота условно равен одной акции. Интервал ДЕМО 1 секунда, MOEX 30 секунд.</p>}
         <p>Пауза снимает ожидающий сигнал. Стоп блокирует сделки и фиксирует оценку открытой позиции
           без продажи. Для повторного запуска потребуется новый счёт.</p>
       </details>

@@ -77,34 +77,30 @@ inline S overfit(const std::vector<S> &matrix) {
     return {bad / 20.,
             den > 0 ? normal((sr - expected) * std::sqrt(x.size() - 1) / std::sqrt(den)) : unavailable()};
 }
-// Select a return stream on the complement of one or two held blocks.
-// Purge one-day labels and add a five-session buffer on both sides.
-// Diagnostics only: later training blocks are possible, unlike walk-forward.
-inline S blocked(const std::vector<S> &matrix, int held) {
+// Each fold starts with a fresh account. Exclude six bars on both sides
+// of every block, including its indicator history, before simulating.
+using Blocks = std::array<S, 6>;
+inline S blocked(const std::vector<Blocks> &matrix, int held) {
     S result;
-    const int n = int(matrix.front().size());
-    if (n < 120)
+    if (matrix.empty())
         return result;
-    for (int a = 0; a < 6; a++) {
-        for (int b = held == 1 ? a : a + 1; b < (held == 1 ? a + 1 : 6); b++) {
+    for (int a = 0; a < 6; ++a) {
+        for (int b = held == 1 ? a : a + 1; b < (held == 1 ? a + 1 : 6); ++b) {
             double best = -INFINITY, selected = 0;
-            for (const auto &v : matrix) {
-                S fit, test;
-                for (int t = 0; t < n; ++t) {
-                    auto inside = [&](int j, int gap) {
-                        return t >= n * j / 6 - gap && t < n * (j + 1) / 6 + gap;
-                    };
-                    if (inside(a, 0) || inside(b, 0))
-                        test.push_back(v[t]);
-                    else if (!inside(a, 6) && !inside(b, 6))
-                        fit.push_back(v[t]);
-                }
+            for (const auto &blocks : matrix) {
+                S fit;
+                for (int i = 0; i < 6; ++i)
+                    if (i != a && i != b)
+                        fit.insert(fit.end(), blocks[i].begin(), blocks[i].end());
                 const double z = score(fit);
                 if (z > best) {
                     best = z;
-                    selected = std::accumulate(test.begin(), test.end(), 1.,
-                                               [](double w, double r) { return w * (1 + r); }) -
-                               1;
+                    double wealth = 1;
+                    for (int i = 0; i < 6; ++i)
+                        if (i == a || i == b)
+                            for (double value : blocks[i])
+                                wealth *= 1 + value;
+                    selected = wealth - 1;
                 }
             }
             result.push_back(selected);
@@ -114,6 +110,12 @@ inline S blocked(const std::vector<S> &matrix, int held) {
 }
 inline void compare(const std::vector<Bar> &train, SimConfig cfg) {
     std::vector<S> matrix;
+    std::vector<Blocks> isolated;
+    std::array<std::vector<Bar>, 6> windows;
+    if (train.size() >= 300)
+        for (std::size_t j = 0; j < windows.size(); ++j)
+            windows[j].assign(train.begin() + train.size() * j / 6 + 6,
+                              train.begin() + train.size() * (j + 1) / 6 - 6);
     std::cout << R"(,"templates":[)";
     int index = 0;
     for (const auto &t : study::templates()) {
@@ -130,13 +132,24 @@ inline void compare(const std::vector<Bar> &train, SimConfig cfg) {
         for (std::size_t i = 1; i < r.equity.size(); ++i)
             v.push_back(r.equity[i - 1] > 0 ? r.equity[i] / r.equity[i - 1] - 1 : 0);
         matrix.push_back(std::move(v));
+        if (windows[0].size() >= std::size_t(std::max(t.rules.slow, t.rules.indicator_window)) + 10) {
+            Blocks blocks;
+            for (std::size_t j = 0; j < windows.size(); ++j) {
+                const auto segment = backtest(windows[j], cfg);
+                for (std::size_t i = 1; i < segment.equity.size(); ++i) {
+                    const double prev = segment.equity[i - 1];
+                    blocks[j].push_back(prev > 0 ? segment.equity[i] / prev - 1 : 0);
+                }
+            }
+            isolated.push_back(std::move(blocks));
+        }
     }
     std::cout << R"(],"selection":)";
     array(overfit(matrix));
     std::cout << R"(,"purged":)";
-    array(blocked(matrix, 1));
+    array(blocked(isolated, 1));
     std::cout << R"(,"combinations":)";
-    array(blocked(matrix, 2));
+    array(blocked(isolated, 2));
 }
 inline void forecast_report(const std::vector<Bar> &bars) {
     std::cout << R"(,"forecast":)";
@@ -202,5 +215,40 @@ inline void settings(SimConfig &cfg, const std::string &line) {
     in >> std::ws;
     if (!in.eof())
         throw std::invalid_argument("Trailing options");
+}
+// Optional bounded desktop rule tree: four rows and three binary joins per side.
+inline void visual(SimConfig &cfg, const std::string &line) {
+    if (line.size() > 2048)
+        throw std::invalid_argument("Rule payload");
+    std::istringstream input(line);
+    if (!(input >> cfg.entry_confirmation >> cfg.exit_confirmation >> cfg.cooldown_bars
+          >> cfg.strategy.indicator_window >> cfg.allocation >> cfg.max_drawdown >> cfg.daily_loss) ||
+        cfg.strategy.indicator_window < 2 || cfg.strategy.indicator_window > 500)
+        throw std::invalid_argument("Rule controls");
+    for (auto *group : {&cfg.strategy.entry, &cfg.strategy.exit}) {
+        std::array<int, 3> joins{};
+        std::array<int, 4> opens{}, closes{};
+        group->rules.clear();
+        bool enabled = false;
+        for (int i = 0; i < 4; ++i) {
+            int lhs, rhs, op, use, link;
+            double threshold;
+            if (!(input >> lhs >> rhs >> op >> threshold >> use >> link >> opens[i] >> closes[i]) ||
+                lhs < 1 || lhs > 13 || rhs < 0 || rhs > 13 || op < 0 || op > 3 ||
+                use < 0 || use > 1 || link < 0 || link > 1)
+                throw std::invalid_argument("Rule row");
+            if (i)
+                joins[i - 1] = link;
+            group->rules.push_back({static_cast<Feature>(lhs), static_cast<Feature>(rhs),
+                                    static_cast<Compare>(op), threshold, use != 0});
+            enabled |= use != 0;
+        }
+        if (!enabled)
+            throw std::invalid_argument("Empty group");
+        group->expression = compile_rule_expression(joins, opens, closes);
+    }
+    input >> std::ws;
+    if (!input.eof())
+        throw std::invalid_argument("Trailing rule payload");
 }
 } // namespace extra

@@ -32,6 +32,10 @@ ipcMain.on('stop-quotes', (e) => {
   if (trusted(e)) quoteController?.abort()
 })
 ipcMain.handle('quotes', (e, symbols) => requestMarket(e, signal => quotes(symbols, signal)))
+ipcMain.handle('daily', (e, symbol) => requestMarket(e, signal => {
+  if (typeof symbol !== 'string' || !/^[A-Z0-9]{1,12}$/.test(symbol)) throw Error('symbols')
+  return history(symbol, signal)
+}))
 ipcMain.handle('catalog', e => requestMarket(e, catalog, true))
 let nextCatalog = 0
 async function requestMarket(e, fetchData, isCatalog = false) {

@@ -79,6 +79,15 @@ app.once('browser-window-created', (_, win) => {
       await click('Новый счёт')
       await click('Сбросить счёт')
       await wait('принято снимков 0')
+      assert.equal(await evaluate("window.quant.daily('SBER').then(r=>r.error)"), 'offline')
+      await evaluate(`(() => {
+        const mode=document.querySelector('article select')
+        mode.value='1'
+        mode.dispatchEvent(new Event('change',{bubbles:true}))
+      })()`)
+      await wait('Одна свеча')
+      await click('Одна свеча')
+      await wait('принято свечей 1')
       await click('Проект')
       await wait('Открыть настройки')
       const bars = require('./engine.cjs').demo
@@ -96,6 +105,27 @@ app.once('browser-window-created', (_, win) => {
       await wait('GAZP / Пересечение SMA')
       await click('Проверить стратегию')
       await wait('Проверено свечей — 75')
+      await click('Проект')
+      const group = op => ({all:true, rules:[[2,3,op,0,true],[5,0,1,70,false]],expression:[0,1,-1]})
+      const snapshot = {format:'QuantPriceLiveSnapshot',schema:8,bars,
+        config:{fast:5,slow:20,window:20,allocation:1,drawdown:1,daily:1,commission:0.0005,
+          spread:2,slippage:2,pessimistic:true,entry:group(2),exit:group(3)}}
+      await evaluate(`(() => {
+        const input = document.querySelector('input[type=file]')
+        const data = new DataTransfer()
+        data.items.add(new File([${JSON.stringify(JSON.stringify(snapshot))}], 'demo.qps.json'))
+        input.files = data.files
+        input.dispatchEvent(new Event('change',{bubbles:true}))
+      })()`)
+      await wait('Применить правила Qt')
+      await click('Применить правила Qt')
+      await wait('Условия входа')
+      assert.equal(await evaluate('document.querySelectorAll(".expression").length'),8)
+      await click('Проверить стратегию')
+      await wait('Проверено свечей — 91')
+      await click('Разобрать сделки')
+      await wait('На закрытии условие входа')
+      await wait('772')
       console.log('Desktop offline smoke passed')
       clearTimeout(timeout)
       app.exit(0)

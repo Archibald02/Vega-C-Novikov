@@ -1,3 +1,5 @@
+import { importRules } from './legacy'
+import { Editor, initialVisual, issue, visualSchema, type Visual } from './visual'
 import { Paper } from './paper'
 import { Portfolio } from './portfolio'
 import { Rules, Forecast, Candles, forecastSchema, riskSettings } from './research'
@@ -23,12 +25,15 @@ const model = z.object({
 const response = z.object({
   version: z.literal(1),
   test: model,
+  signals: vector,
+  relative: z.array(z.number().nullable()).length(7),
   base: model,
   fast: z.number(),
   slow: z.number(),
   start: z.number(),
   dates: vector.min(10),
   regimes: vector,
+  regimeParameters: vector,
   quantiles: z.array(vector.length(4)).length(3),
   purged: vector,
   combinations: vector,
@@ -62,10 +67,11 @@ const defaults = {
   spread: 2,
   slip: 2,
 }
-type Settings = typeof defaults & { local?: number[][] }
+type Settings = typeof defaults & { local?: number[][]; visual?: Visual }
 declare global {
   interface Window {
     quant: {
+      daily: (s: string) => Promise<unknown>
       catalog: () => Promise<unknown>
       quotes: (s: string[]) => Promise<unknown>
       stopQuotes: () => void
@@ -233,6 +239,9 @@ function Review({ r }: { r: Study }) {
     <input className="scrub" type="range" min="0" max={times.length-1} value={index}
       aria-label="День проверки" onChange={e => move(Number(e.target.value))} />
     <strong>Открытие {fmt(open)}, максимум {fmt(high)}, минимум {fmt(low)}, закрытие {fmt(close)} ₽</strong>
+    <p>На закрытии условие входа {(r.signals[index] & 1) ? 'выполнено' : 'не выполнено'},
+      выхода {(r.signals[index] & 2) ? 'выполнено' : 'не выполнено'}.
+      Подтверждение, лимиты и задержка могут изменить решение. Сделки этого дня могли быть запланированы ранее.</p>
     {trades.filter(t => t.time === current).map((t,j) =>
       <p key={j}>{t.units > 0 ? 'Покупка' : 'Продажа'} {Math.abs(t.units)} шт. по {fmt(t.fill)} ₽, {t.why}</p>)}
     {!trades.some(t => t.time === current) && <p>В этот день исполнений нет.</p>}
@@ -301,8 +310,13 @@ function Report({
           <h3>Фильтр двух режимов волатильности</h3>
           <p>
             Вес режима повышенной волатильности на последней свече — {pct(r.regimes.at(-1) ?? null)}.
-            Вероятность смены режима задана равной 5% за шаг. Дисперсии равны половине и удвоенной
-            дисперсии на обучении. Это иллюстрация заданной модели.
+            {r.regimeParameters.length === 4 ? <>
+              Вероятность перехода из спокойного режима в волатильный за шаг {pct(r.regimeParameters[0])},
+              обратного перехода {pct(r.regimeParameters[1])}. Стандартные отклонения доходностей
+              {' '}{pct(Math.sqrt(r.regimeParameters[2]))} и {pct(Math.sqrt(r.regimeParameters[3]))}.
+              Подбор по правдоподобию на первых 80% истории, сетка из 144 вариантов.
+              Вероятность на закрытии учитывает доходность этого дня.
+            </> : 'Недостаточно вариации для разделения режимов.'}
           </p>
         </article>
         <article>
@@ -357,14 +371,15 @@ function Report({
           <details>
             <summary>Разбиения с защитным промежутком</summary>
             <p>
-              Удаляем из подбора по шесть наблюдений вокруг каждого проверочного блока. Из готовых рядов
-              доходностей выбираем максимальный Sharpe на оставшейся части. Соседние сделки связаны, а
-              подбор может включать более поздние периоды. Для прогноза используйте walk-forward.
+              В каждом из шести блоков отбрасываем по шесть свечей с обоих краёв. Счёт и индикаторы
+              каждый раз начинаются заново. Подбираем шаблон по Sharpe вне проверочных блоков.
+              Короткие блоки ограничивают выбор шаблонов. В подбор могут попасть более поздние даты.
+              Для последовательной проверки используйте walk-forward.
             </p>
             {[r.purged, r.combinations].map((v, i) => (
               <p key={i}>
                 {i ? 'Два блока из шести' : 'Один блок из шести'} —{' '}
-                {v.length ? v.map((x) => pct(x)).join(' / ') : 'нужно от 120 свечей'}
+                {v.length ? v.map((x) => pct(x)).join(' / ') : 'нужно от 300 свечей для подбора'}
               </p>
             ))}
           </details>
@@ -682,6 +697,12 @@ function Report({
         </p>
         <details>
           <summary>Метрики риска и издержек</summary>
+          {['Альфа за свечу','Бета к удержанию','Трейнор за свечу','Омега','Индекс просадок Ulcer',
+            'Ошибка следования','Информационное отношение'].map((name,i)=>
+            <div className="row" key={name}>{name}<b>{fmt(r.relative[i],5)}</b></div>)}
+          <p>Для сравнения берём покупку и удержание. Бета показывает чувствительность к базе,
+            ошибка следования измеряет разброс разностей доходностей. Ulcer учитывает глубину
+            и продолжительность просадок. Доходности даны в долях за свечу.</p>
           {[
             'Sharpe на свечу',
             'Sortino на свечу',
@@ -745,12 +766,14 @@ const project = z
         fee: z.number().min(0).max(100),
         slip: z.number().min(0).max(100),
         spread: z.number().min(0).max(100),
+        visual: visualSchema.optional(),
         rules: z.array(z.number().int().min(-100000).max(100000)).length(16),
       })
       .strict(),
   })
   .strict()
 function App() {
+  const [favorites, remember] = useState('')
   const [tab, go] = useState(0),
     [dark, theme] = useState(false),
     [o, edit] = useState<Settings>(defaults)
@@ -761,7 +784,7 @@ function App() {
     revision = useRef(0),
     opened = useRef(new Set<string>())
   const change = (x: Partial<Settings>) => {
-    edit({ ...o, ...x, ...(x.symbol !== undefined ? { local: undefined } : {}) })
+    edit({ ...o, ...(x === defaults ? { visual: undefined } : {}), ...x, ...(x.symbol !== undefined ? { local: undefined } : {}) })
     set(undefined)
     fail('')
   }
@@ -805,6 +828,7 @@ function App() {
       if (id === revision.current) working(false)
     }
   }
+  const [legacy, offer] = useState<ReturnType<typeof importRules>>()
   const [series, listSeries] = useState<Record<string,number[][]>>({})
   const [chosen, selectSeries] = useState('')
   function useSeries(name: string, data: number[][]) {
@@ -815,27 +839,39 @@ function App() {
   }
   const [notice, notify] = useState('')
   function choose(id: number) {
-    change({ auto: false, rules: [id, ...riskSettings.slice(1)], fast: 5, slow: 20 })
+    change({ auto: false, visual: undefined, rules: [id, ...riskSettings.slice(1)], fast: 5, slow: 20 })
     go(2)
   }
   const title =
-    o.auto || o.rules.every((x, i) => x === riskSettings[i])
+    !o.auto && o.visual ? 'Вложенные условия' : o.auto || o.rules.every((x, i) => x === riskSettings[i])
       ? 'SMA ' + result?.fast + '/' + result?.slow
       : o.rules[8] || o.rules[12] || o.rules[4]
         ? 'Свой набор правил'
         : templateNames[o.rules[0]] || 'Свой набор правил'
   async function openFile(file: File) {
     try {
-      if (file.size > 4194304) throw Error()
+      if (file.size > 8388608) throw Error()
       const raw = JSON.parse(await file.text())
       if (raw?.format === 'QuantPriceLive' || raw?.format === 'QuantPriceLiveSnapshot') {
+        let compatible: ReturnType<typeof importRules> | undefined
+        try { compatible = importRules(raw) } catch { /* Unsupported rules leave prices available. */ }
+        if (raw.format === 'QuantPriceLive' && raw.schema === 1 && !raw.series && compatible) {
+          listSeries({})
+          offer(undefined)
+          edit({...defaults,...compatible})
+          set(undefined)
+          fail('')
+          notify('Настройки Qt открыты на ДЕМО. Проверьте правила и параметры риска перед запуском.')
+          go(2)
+          return
+        }
         const selected =
           raw.format === 'QuantPriceLive' &&
           raw.schema === 1 &&
           typeof raw.selected === 'string' &&
           Object.hasOwn(raw.series, raw.selected)
             ? raw.series[raw.selected]
-            : raw.format === 'QuantPriceLiveSnapshot' && [6, 7, 8].includes(raw.schema)
+            : raw.format === 'QuantPriceLiveSnapshot' && [5, 6, 7, 8].includes(raw.schema)
               ? raw.bars
               : null
         const local = z.array(vector.length(8)).min(80).max(5000).parse(selected)
@@ -853,10 +889,11 @@ function App() {
               rows[symbol] = parsed.data
           }
         }
+        offer(compatible)
         listSeries(rows)
         useSeries(name, local)
         notify(
-          'Импортированы только дневные свечи. Проверьте источник. Прежние правила, результаты и целостность снимка не подтверждены.',
+          'Открыты дневные свечи. Проверьте источник. Результаты, состояние счёта и целостность снимка не подтверждены.',
         )
         go(2)
         return
@@ -871,7 +908,7 @@ function App() {
       )
         throw Error()
       listSeries({})
-      change(x)
+      change({ ...x, visual: x.visual })
       go(2)
     } catch {
       notify(
@@ -1015,6 +1052,12 @@ function App() {
               {(tab === 2 || tab === 9) && Object.keys(series).length > 0 && (
                 <article>
                   <h2>Дневные ряды из файла Qt</h2>
+                  {legacy && o.local ? <>
+                    <p>Можно перенести условия, периоды, процентную комиссию, спред и проскальзывание.
+                      Капитал, лот, шаг, риск на сделку и доля частичного выхода остаются стандартными для Electron.
+                      Расчёт будет выполнен заново на отложенном участке.</p>
+                    <button onClick={()=>{ change(legacy); go(2); notify('Настройки Qt применены. Проверьте условия перед запуском.') }}>Применить правила Qt</button>
+                  </> : <p>Для переноса условий нужен совместимый набор правил и активный локальный ряд.</p>}
                   <p>При выборе ряда параметры стратегии сбросятся. Источник и подлинность данных не проверены.</p>
                   <div className="choices">
                     {Object.entries(series).map(([name, data]) =>
@@ -1025,7 +1068,7 @@ function App() {
                 </article>
               )}
               {tab === 1 && !window.quant.offline && (
-                <Market
+                <Market favorites={favorites} remember={remember}
                   errors={errors}
                   pick={(symbol) => {
                     change({ symbol })
@@ -1079,7 +1122,7 @@ function App() {
                 <article>
                   <h2>
                     {o.local ? chosen : o.symbol} /{' '}
-                    {o.auto || o.rules[0] === -1 ? 'Пересечение SMA' : templateNames[o.rules[0]]}
+                    {o.visual && !o.auto ? 'Вложенные условия' : o.auto || o.rules[0] === -1 ? 'Пересечение SMA' : templateNames[o.rules[0]]}
                   </h2>
                   <p>
                     Начальный капитал 100 000 ₽. В автоматическом режиме покупаем после пересечения
@@ -1094,7 +1137,14 @@ function App() {
                     />{' '}
                     Подобрать периоды на первых 80% истории
                   </label>
-                  {!o.auto && <Rules values={o.rules} update={(rules) => change({ rules })} />}
+                  {!o.auto && <>
+                    <label><input type="checkbox" checked={!!o.visual} onChange={e=>change({
+                      visual: e.target.checked ? initialVisual() : undefined,
+                      rules: [-1,...o.rules.slice(1,8),...riskSettings.slice(8)]
+                    })}/> Вложенные условия вместо шаблона</label>
+                    {o.visual && <Editor v={o.visual} edit={visual=>change({visual})}/>}
+                    <Rules visual={!!o.visual} values={o.rules} update={(rules) => change({ rules })} />
+                  </>}
                   <div className="fields">
                     {(['fast', 'slow', 'fee', 'spread', 'slip'] as const).map((k, i) =>
                       i < 2 && (o.auto || o.rules[0] >= 0) ? null : (
@@ -1123,7 +1173,7 @@ function App() {
                     1 базисный пункт равен 0,01%. После обучающего участка пропускаем пять свечей.
                     Повторный просмотр одного периода не даёт независимой проверки.
                   </p>
-                  <button className="primary" onClick={() => run(o)}>
+                  <button className="primary" disabled={!o.auto && !!o.visual && !!issue(o.visual)} onClick={() => run(o)}>
                     Проверить стратегию
                   </button>
                 </article>

@@ -486,3 +486,13 @@ aside button {
 .catalog label:hover { background: var(--tint); }
 input.scrub[type='range'] { max-width: none; accent-color: var(--accent); }
 .annotation { overflow-wrap: anywhere; }
+.expression {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.expression select, .expression input[type=number] { padding: 6px; margin: 0; width: auto; }
+.expression input[type=number] { width: 100px; }
+.expression label { margin: 0; }

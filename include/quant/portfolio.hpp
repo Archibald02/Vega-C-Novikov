@@ -11,6 +11,9 @@ struct PortfolioAsset {
     std::int64_t lot = 1;
     bool use_rules = false;
     Strategy strategy;
+    // Optional scenario on a one-based trading frame. Dividend per old share before a forward split.
+    int action_day = 0, split_factor = 1;
+    double dividend = 0;
 };
 struct PortfolioConfig {
     double initial_cash = 100000, commission_rate = .0005, fixed_fee = 0;
@@ -31,6 +34,7 @@ struct PortfolioPosition {
     std::int64_t units = 0;
     double value = 0, pnl = 0, fees = 0;
     bool rules_ready = true;
+    double dividends = 0;
 };
 struct PortfolioResult {
     std::vector<double> equity, drawdowns;

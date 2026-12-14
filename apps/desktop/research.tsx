@@ -33,7 +33,7 @@ const indicators = [
   'Z-score',
   'Объём',
 ]
-export function Rules({ values, update }: { values: number[]; update: (v: number[]) => void }) {
+export function Rules({ values, update, visual }: { visual?: boolean; values: number[]; update: (v: number[]) => void }) {
   function set(i: number, v: number) {
     update(values.map((x, j) => (j === i ? v : x)))
   }
@@ -60,7 +60,7 @@ export function Rules({ values, update }: { values: number[]; update: (v: number
   )
   return (
     <>
-      <label>Базовое правило{choice(0, ['Свои периоды SMA', ...templateNames], -1)}</label>
+      {!visual && <><label>Базовое правило{choice(0, ['Свои периоды SMA', ...templateNames], -1)}</label>
       {[8, 12].map((i) => (
         <div key={i} className="filter">
           <label>
@@ -78,6 +78,7 @@ export function Rules({ values, update }: { values: number[]; update: (v: number
           )}
         </div>
       ))}
+      </>}
       <details>
         <summary>Исполнение, стопы и частичная продажа</summary>
         <div className="fields">

@@ -72,11 +72,12 @@ void model(const quant::SimResult &r) {
 // One bounded stdin experiment per process. Closing the process cancels all work.
 int main(int argc, char **argv) {
     try {
-        if (argc == 2 && std::string(argv[1]) == "basket1") {
-            basket::run();
+        if (argc == 2 && (std::string(argv[1]) == "basket1" || std::string(argv[1]) == "basket2")) {
+            basket::run(std::string(argv[1]) == "basket2");
             return 0;
         }
-        const bool extended = argc == 5 && std::string(argv[1]) == "v2";
+        const bool visual = argc == 6 && std::string(argv[1]) == "v3";
+        const bool extended = visual || (argc == 5 && std::string(argv[1]) == "v2");
         if (!extended && ((argc != 2 && argc != 4) || std::string(argv[1]) != "v1"))
             throw std::invalid_argument("version");
         auto x = qpl::read_experiment(std::cin);
@@ -94,6 +95,8 @@ int main(int argc, char **argv) {
                 throw std::invalid_argument("windows");
             if (extended)
                 extra::settings(x.config, argv[4]);
+            if (visual)
+                extra::visual(x.config, argv[5]);
             result.frozen = x.config;
             result.test = quant::backtest(x.bars, x.config, start);
             result.baseline = quant::buy_hold(x.bars, x.config, start);
@@ -120,7 +123,23 @@ int main(int argc, char **argv) {
         model(result.test);
         std::cout << R"(,"base":)";
         model(result.baseline);
-        std::cout << R"(,"dates":)";
+        quant::study::RelativeRisk relative;
+        try {
+            relative = quant::study::relative_risk(result.test.equity, result.baseline.equity);
+        } catch (const std::invalid_argument &) {
+            // A zero-equity path has no defined relative returns.
+        }
+        std::cout << R"(,"relative":)";
+        array(std::vector<double>{relative.alpha, relative.beta, relative.treynor, relative.omega,
+                                  relative.ulcer, relative.tracking_error, relative.information});
+        std::cout << R"(,"signals":[)";
+        for (auto i = start; i < features.size(); ++i) {
+            if (i != start)
+                std::cout << ',';
+            std::cout << (quant::evaluate(rule.entry, features[i - 1], features[i]) ? 1 : 0) +
+                             (quant::evaluate(rule.exit, features[i - 1], features[i]) ? 2 : 0);
+        }
+        std::cout << R"(],"dates":)";
         array(result.test.times);
         std::cout << R"(,"features":[)";
         for (std::size_t i = 0; i < features.size(); ++i) {
@@ -191,7 +210,10 @@ int main(int argc, char **argv) {
         std::cout << R"(,"distributionChecks":)";
         array(series_lab::diagnostics(stats.log_returns));
         std::cout << R"(,"regimes":)";
-        array(series_lab::regimes(stats.log_returns, x.split - 1));
+        series_lab::V parameters;
+        array(series_lab::regimes(stats.log_returns, x.split - 1, parameters));
+        std::cout << R"(,"regimeParameters":)";
+        array(parameters);
         std::cout << R"(,"quantiles":[)";
         for (int i = 0; i < 3; i++) {
             if (i)

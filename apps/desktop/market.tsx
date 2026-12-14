@@ -14,6 +14,8 @@ export const response = z.object({
       }),
     )
     .max(20),
+  duplicates: z.number().int().nonnegative(),
+  rejected: z.number().int().nonnegative(),
   missing: z.array(z.string()).max(20),
 })
 const catalog = z.array(z.object({
@@ -24,8 +26,11 @@ const catalog = z.array(z.object({
 const price = (n: number | null) =>
   n === null ? '—' : n.toLocaleString('ru-RU', { maximumFractionDigits: 4 })
 type Snapshot = z.infer<typeof response>
-export function Market({ pick, errors }: { pick: (s: string) => void; errors: Record<string, string> }) {
-  const [list, edit] = useState('SBER, GAZP, LKOH, YDEX')
+export function Market({ pick, errors, favorites, remember }: { favorites:string; remember:(s:string)=>void; pick: (s: string) => void; errors: Record<string, string> }) {
+  const [list, edit] = useState(favorites || 'SBER, GAZP, LKOH, YDEX')
+  const [failures, count] = useState(0)
+  const [latency, elapsed] = useState(0)
+  const [now, clock] = useState(Date.now)
   const [items, fill] = useState<z.infer<typeof catalog>>([])
   const [loading, load] = useState(false)
   const [query, search] = useState('')
@@ -67,15 +72,19 @@ export function Market({ pick, errors }: { pick: (s: string) => void; errors: Re
     async function refresh() {
       say('Ожидаем ответ MOEX…')
       try {
+        const before = performance.now()
         const raw = await window.quant.quotes(symbols)
         if (!active) return
         const error = z.object({ error: z.string() }).safeParse(raw)
         if (error.success) {
+          count(n=>n+1)
           say(errors[error.data.error] || errors.network)
           start(false)
           return
         }
         const result = response.parse(raw)
+        elapsed(Math.round(performance.now()-before))
+        clock(Date.now())
         set(result)
         say(
           result.quotes.length
@@ -86,6 +95,7 @@ export function Market({ pick, errors }: { pick: (s: string) => void; errors: Re
         else start(false)
       } catch {
         if (active) {
+          count(n=>n+1)
           say(errors.format)
           start(false)
         }
@@ -98,6 +108,12 @@ export function Market({ pick, errors }: { pick: (s: string) => void; errors: Re
       window.quant.stopQuotes()
     }
   }, [running, loop, list, errors])
+  useEffect(() => {
+    if (!snapshot) return
+    const timer = window.setInterval(()=>clock(Date.now()),60000)
+    return () => window.clearInterval(timer)
+  }, [snapshot])
+  const age = (stamp:string) => Math.floor((now-Date.parse(stamp.replace(' ','T')+'+03:00'))/60000)
   return (
     <article>
       <h2>Котировки MOEX с задержкой</h2>
@@ -159,9 +175,22 @@ export function Market({ pick, errors }: { pick: (s: string) => void; errors: Re
       >
         {running ? 'Остановить' : 'Запросить котировки'}
       </button>
+      <button disabled={running || !selected.size || selected.size>20 ||
+        [...selected].some(s=>!/^[A-Z0-9]{1,12}$/.test(s))} onClick={()=>{
+          remember([...selected].join(', '))
+          say('Избранное сохранено до закрытия программы.')
+        }}>В избранное</button>
+      {favorites && <button disabled={running} onClick={()=>{ edit(favorites); set(undefined); say('') }}>
+        Открыть избранное</button>}
       <p role="status">{status}</p>
+      <small>Ошибок запроса за время просмотра {failures}</small>
       {snapshot && (
         <>
+          <h3>Качество последнего ответа</h3>
+          <p>Ответ за {latency} мс. Нет цен для {snapshot.missing.length} бумаг.
+            Дубли {snapshot.duplicates}, отклонённые строки {snapshot.rejected}.
+            Старше часа {snapshot.quotes.filter(q=>age(q.stamp)>=60).length}.
+            Возраст снимка не показывает время последней сделки.</p>
           <small>Последний принятый снимок. Прочерк означает, что значение отсутствует.</small>
           <table>
             <thead>
@@ -181,7 +210,7 @@ export function Market({ pick, errors }: { pick: (s: string) => void; errors: Re
                   <td>{price(q.bid)}</td>
                   <td>{price(q.ask)}</td>
                   <td>{price(q.change)}</td>
-                  <td>{q.stamp}</td>
+                  <td>{q.stamp}<br/><small>{age(q.stamp)<0 ? 'Проверьте часы' : age(q.stamp)+' мин назад'}</small></td>
                 </tr>
               ))}
             </tbody>

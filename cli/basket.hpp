@@ -86,7 +86,7 @@ inline W min_tail(const std::vector<W> &r) {
         }
     return best;
 }
-inline void run() {
+inline void run(bool scenario) {
     std::string bytes(1024 * 1024 + 1, '\0');
     std::cin.read(bytes.data(), bytes.size());
     if (std::cin.bad() || std::cin.gcount() >= std::streamsize(bytes.size()))
@@ -103,6 +103,11 @@ inline void run() {
     cfg.max_weight = .8;
     cfg.manual_stop_after = stop;
     std::vector<PortfolioAsset> assets(3);
+    if (scenario) {
+        qpl::read_row(in, "limits", cfg.max_weight, cfg.group_limit);
+        if (!(cfg.max_weight > 0 && cfg.max_weight <= .8 && cfg.group_limit >= 0 && cfg.group_limit <= 1))
+            throw std::invalid_argument("Limits");
+    }
     std::set<std::string> names;
     for (auto &a : assets) {
         int n;
@@ -111,6 +116,13 @@ inline void run() {
             a.symbol.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != std::string::npos ||
             !names.insert(a.symbol).second || n < 80 || n > 500)
             throw std::invalid_argument("Asset");
+        if (scenario) {
+            int sector;
+            qpl::read_row(in, "sector and event", sector, a.action_day, a.dividend, a.split_factor);
+            if (sector < 1 || sector > 12)
+                throw std::invalid_argument("Sector");
+            a.group = std::to_string(sector);
+        }
         a.bars.resize(n);
         a.tick_size = .01;
         for (auto &b : a.bars)
@@ -164,8 +176,23 @@ inline void run() {
             throw std::invalid_argument("Parity");
         std::copy_n(markets.parity.weights.begin(), 3, w.begin());
     }
+    for (int j = 0; j < 3; ++j) {
+        if (assets[j].action_day > int(assets[j].bars.size()))
+            throw std::invalid_argument("Event outside test period");
+        assets[j].weight = std::min(cfg.max_weight, .8 * w[j]);
+    }
+    // Scale each over-limit group proportionally. Unallocated cash stays in reserve.
+    for (int j = 0; j < 3; ++j) {
+        double sum = 0;
+        for (const auto &a : assets)
+            if (a.group == assets[j].group)
+                sum += a.weight;
+        w[j] = assets[j].weight;
+        if (cfg.group_limit > 0 && sum > cfg.group_limit)
+            w[j] *= cfg.group_limit / sum;
+    }
     for (int j = 0; j < 3; ++j)
-        assets[j].weight = .8 * w[j];
+        assets[j].weight = w[j];
     const auto r = portfolio_backtest(assets, cfg);
     const auto base = portfolio_baseline(assets, cfg);
     const auto rho = aligned_correlation(prefix);
@@ -184,6 +211,7 @@ inline void run() {
         std::cout << R"({"symbol":")" << p.symbol << R"(","weight":)" << assets[j].weight << R"(,"units":)"
                   << p.units << R"(,"value":)" << p.value << R"(,"pnl":)" << p.pnl << R"(,"risk":)";
         number(v > 1e-16 ? w[j] * dot(c[j], w) / v : unavailable());
+        std::cout << R"(,"dividends":)" << p.dividends;
         std::cout << R"(,"excluded":)" << schedule.excluded[index(j)] << R"(,"rho":)";
         array(rho.matrix[j]);
         std::cout << '}';

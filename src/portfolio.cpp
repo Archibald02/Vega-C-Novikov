@@ -61,6 +61,9 @@ void validate_inputs(std::vector<PortfolioAsset> &assets, const PortfolioConfig 
         require(std::isfinite(a.weight) && a.weight >= 0 && a.weight <= c.max_weight &&
                 std::isfinite(a.tick_size) && a.tick_size >= 0 && a.tick_size <= 1e9 &&
                 (a.tick_size == 0 || a.tick_size >= 1e-9) && a.lot >= 1 && a.lot <= 1000000);
+        require(a.action_day >= 0 && a.action_day <= 5000 && a.split_factor >= 1 &&
+                a.split_factor <= 100 && std::isfinite(a.dividend) && a.dividend >= 0 &&
+                a.dividend <= 1000000 && (a.action_day || (a.dividend == 0 && a.split_factor == 1)));
         require(!c.group_limit || !a.group.empty());
 
         require(a.strategy.fast >= 2 && a.strategy.fast < a.strategy.slow && a.strategy.slow <= 500 &&
@@ -174,6 +177,19 @@ struct PortfolioAccount::State {
         if (date != session) {
             session = date;
             session_base = r.equity.back();
+        }
+        // Entitlement belongs to the position held overnight, before any opening executions.
+        for (std::size_t j = 0; j < assets.size(); ++j) {
+            const auto &asset = assets[j];
+            if (asset.action_day != static_cast<int>(i + 1))
+                continue;
+            auto &p = r.positions[j];
+            const double credit = p.units * asset.dividend;
+            r.cash += credit;
+            p.pnl += credit;
+            p.dividends += credit;
+            p.units *= asset.split_factor;
+            target[j] *= asset.split_factor;
         }
         if (pending) {
             for (std::size_t j = 0; j < assets.size(); ++j) {

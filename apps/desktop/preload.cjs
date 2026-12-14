@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('quant', {
   offline: process.argv.includes('--qpl-offline'),
+  daily: symbol => ipcRenderer.invoke('daily', symbol),
   catalog: () => ipcRenderer.invoke('catalog'),
   quotes: (symbols) => ipcRenderer.invoke('quotes', symbols),
   stopQuotes: () => ipcRenderer.send('stop-quotes'),

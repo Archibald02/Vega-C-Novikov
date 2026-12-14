@@ -77,7 +77,7 @@ test('MOEX snapshots tolerate null book, reject bad prices, dates, and duplicate
   const r = parseQuotes(doc, ['SBER', 'LKOH', 'GAZP'], Date.UTC(2026, 11, 14))
   assert.deepEqual(r, {
     quotes: [{ symbol: 'SBER', stamp, bid: null, ask: null, last: 276.97, change: -0.37 }],
-    missing: ['LKOH', 'GAZP'],
+    missing: ['LKOH', 'GAZP'], rejected: 2, duplicates: 1,
   })
   for (const list of [[], ['A', 'A'], ['SBER&'], Array.from({ length: 21 }, (_, i) => String(i))])
     assert.equal(symbolsValid(list), false)
@@ -238,4 +238,105 @@ test('Checkpoints restore balances only, never orders, quotes or a halted algori
   assert.ok(restore(checkpoint(pause(a, 'halt', true))).stopped)
   for (const bad of [{units:-1},{cash:Infinity},{count:0},{time:1},{limit:0},{symbol:'../'}])
     assert.throws(() => restore({...file,...bad}))
+})
+
+const custom = {
+  ...options, auto: false, rules: [-1,0,0,0,0,0,0,0,0,5,1,30,0,5,0,70],
+  visual: {controls:[1,1,0,20,100,100,100],
+    groups:[2,3].map(op => [[2,3,op,0,1,0,0,0],[5,0,1,70,0,0,0,0],
+      [1,4,0,0,0,0,0,0],[13,0,0,1000,0,0,0,0]])},
+}
+test('Nested conditions match SMA and independent indicator comparisons, reject bad brackets', async () => {
+  const run = (o, bars=demo) => calculate(binary,bars,o,new AbortController().signal)
+  const a = await run(custom)
+  const b = await run({...options,auto:false})
+  assert.deepEqual(a.test,b.test)
+  const tree = structuredClone(custom)
+  tree.visual.groups[0] = [[1,2,0,0,1,0,1,0],[5,0,1,30,1,1,0,1],
+    [2,3,0,0,1,0,0,0],[13,0,0,0,0,0,0,0]]
+  const r = await run(tree)
+  r.signals.forEach((s,i)=>{
+    const f=r.features[r.start+i]
+    assert.equal(Boolean(s&1),(f[1]>f[2] || f[5]<30) && f[2]>f[3])
+  })
+  const altered = demo.map((row,i)=>i<450?row:row.map((v,j)=>j>=2 && j<=5?v*2:v))
+  const changed = await run(tree,altered)
+  assert.deepEqual(changed.signals.slice(0,450-r.start),r.signals.slice(0,450-r.start))
+  assert.deepEqual(changed.test.equity.slice(0,451-r.start),r.test.equity.slice(0,451-r.start))
+  tree.visual.groups[0][1][7]=0
+  await assert.rejects(run(tree))
+})
+test('Sector caps, overnight dividend credit and neutral 2:1 split including the baseline', async () => {
+  const params = {demo:false, mode:0, rebalance:0, loss:100, daily:100, cap:25, groupCap:30,
+    sectors:[[1,0,0,1],[1,0,0,1],[2,0,0,1]]}
+  const loader = () => demo.map(b=>[...b.slice(0,2),100,100,100,100,50000,10800])
+  const base = await runBasket(params, loader)
+  assert.deepEqual(base.positions.map(p=>p.weight),[0.15,0.15,0.25])
+  params.sectors[0]=[1,10,0,2]
+  const split = await runBasket(params, s => loader().map((b,i)=>
+    s==='AAA' && i>=393 ? [...b.slice(0,2),50,50,50,50,50000,10800] : b))
+  assert.deepEqual(split.equity,base.equity)
+  assert.equal(split.baseline,base.baseline)
+  assert.equal(split.positions[0].units,2*base.positions[0].units)
+  params.sectors[0]=[1,10,3,1]
+  const div=await runBasket(params,loader)
+  const credit=3*base.positions[0].units
+  assert.ok(credit>0)
+  assert.equal(div.positions[0].dividends,credit)
+  assert.equal(div.cash,base.cash+credit)
+  assert.equal(div.equity[9],base.equity[9])
+  assert.equal(div.equity[10],base.equity[10]+credit)
+  params.sectors[0]=[1,97,0,2]
+  await assert.rejects(runBasket(params,loader))
+})
+
+test('Closed candles warm up without trades, fill at the next open, never replay gaps', () => {
+  const {dailyUpdate, checkpoint, restore} = require('./ledger.ts')
+  const bars = demo.slice(0,25).map((row,i)=>[...row.slice(0,2),99,200,50,100+i,100,10800])
+  const a = dailyUpdate({...account('SBER'),daily:true},bars.slice(0,20))
+  assert.equal(a.pending,'buy')
+  assert.equal(a.units,0)
+  assert.equal(dailyUpdate(a,bars.slice(0,20)),a)
+  const b = dailyUpdate(a,bars.slice(0,21))
+  assert.equal(b.units,Math.floor(25000/(99*1.0003*1.0005)))
+  const changed = structuredClone(bars.slice(0,21))
+  changed[20][5]=51
+  const shock=dailyUpdate(a,changed)
+  assert.equal(shock.cash,b.cash)
+  assert.equal(shock.units,b.units)
+  assert.ok(shock.stopped)
+  assert.equal(dailyUpdate(a,bars).units,0)
+  assert.equal(restore(checkpoint(b)).daily,true)
+})
+
+test('Regime probabilities match direct normal densities, parameters exclude holdout', async () => {
+  const run = bars=>calculate(binary,bars,options,new AbortController().signal)
+  const a=await run(demo)
+  const b=await run(demo.map((row,i)=>i<384?row:row.map((v,j)=>j>=2&&j<=5?v*1.25:v)))
+  assert.deepEqual(a.regimeParameters,b.regimeParameters)
+  assert.deepEqual(a.regimes.slice(0,383),b.regimes.slice(0,383))
+  const [up,down,lo,hi]=a.regimeParameters
+  const returns=demo.slice(1).map((bar,i)=>Math.log(bar[5]/demo[i][5]))
+  const mu=returns.slice(0,383).reduce((a,b)=>a+b,0)/383
+  let p=up/(up+down)
+  returns.forEach((x,i)=>{
+    const prior=up*(1-p)+(1-down)*p
+    const density=v=>Math.exp(-((x-mu)**2)/(2*v))/Math.sqrt(v)
+    const h=prior*density(hi)
+    p=h/(h+(1-prior)*density(lo))
+    assert.ok(Math.abs(p-a.regimes[i])<1e-10)
+  })
+})
+
+test('Isolated validation ignores all six guard intervals, including indicator warmup', async () => {
+  const run = bars=>calculate(binary,bars,options,new AbortController().signal)
+  const base = await run(demo)
+  const modified=demo.map((b,i)=>i<384 && (i%64<6 || i%64>=58) ?
+    b.map((v,j)=>j>=2&&j<=5?v*1.1:v):b)
+  const next=await run(modified)
+  assert.deepEqual(next.purged,base.purged)
+  assert.deepEqual(next.combinations,base.combinations)
+  const curve=base.test.equity
+  const dd=curve.slice(1).map((v,i)=>1-v/Math.max(...curve.slice(0,i+2)))
+  assert.ok(Math.abs(Math.sqrt(dd.reduce((s,v)=>s+v*v,0)/dd.length)-base.relative[4]) < 1e-12)
 })
