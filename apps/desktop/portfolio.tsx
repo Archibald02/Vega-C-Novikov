@@ -85,6 +85,17 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
     [status, say] = useState(''),
     [busy, working] = useState(false)
   const id = useRef(0)
+  const [step, seek] = useState<number | null>(null)
+  const [playing, play] = useState(false)
+  useEffect(() => {
+    if (!playing || step === null || !report) return
+    if (step >= report.days) {
+      play(false)
+      return
+    }
+    const timer = window.setTimeout(() => seek(step + 1), 350)
+    return () => window.clearTimeout(timer)
+  }, [step, playing, report])
   useEffect(
     () => () => {
       if (id.current > 0) window.quant.cancel()
@@ -93,17 +104,21 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
     [],
   )
   function change(v: Partial<typeof initial>) {
+    play(false)
+    seek(null)
     edit({ ...o, ...v })
     set(undefined)
     say('')
   }
-  async function start() {
+  async function start(options = o, replay = false) {
+    play(false)
+    seek(null)
     const token = ++id.current
     working(true)
     say('')
     set(undefined)
     try {
-      const raw = await window.quant.basket(o)
+      const raw = await window.quant.basket(options)
       if (token !== id.current) return
       const error = z.object({ error: z.string() }).safeParse(raw)
       if (error.success) {
@@ -115,6 +130,7 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
         return
       }
       set(schema.parse(raw))
+      if (replay) seek(1)
     } catch {
       if (token === id.current) say(errors.format)
     } finally {
@@ -204,9 +220,10 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
               и проскальзывание по 2 б.п.
             </p>
           </details>
-          <button className="primary" onClick={start}>
+          <button className="primary" onClick={() => start()}>
             Рассчитать портфель
           </button>
+          <button onClick={() => start(o, true)}>Пошаговая проверка</button>
         </fieldset>
         {busy && (
           <button
@@ -222,7 +239,84 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
         )}
         <div role="status">{status}</div>
       </article>
-      {r && (
+      {r && step !== null && (
+        <article>
+          <div className="row">
+            <h2>Проверка на истории</h2>
+            <strong>
+              {step} из {r.days} свечей
+            </strong>
+          </div>
+          <p>
+            Закрытие к {when(r.times[step])}. Капитал {f(r.equity[step])} ₽. Показываем только уже
+            пройденные свечи.
+          </p>
+          <Curve values={r.equity.slice(0, step + 1)} />
+          <div className="choices">
+            <button disabled={step === r.days} onClick={() => play(!playing)}>
+              {playing ? 'Пауза' : 'Продолжить'}
+            </button>
+            <button
+              disabled={step === r.days}
+              onClick={() => {
+                play(false)
+                seek(step + 1)
+              }}
+            >
+              Следующая свеча
+            </button>
+            {o.demo && (
+              <button
+                className="stop"
+                disabled={step === r.days}
+                onClick={() => {
+                  const frozen = { ...o, stop: o.stop ? Math.min(o.stop, step) : step }
+                  edit(frozen)
+                  start(frozen)
+                }}
+              >
+                Остановить на этой свече
+              </button>
+            )}
+            <button
+              onClick={() => {
+                play(false)
+                seek(null)
+              }}
+            >
+              Показать итог
+            </button>
+          </div>
+          <p>
+            {o.demo
+              ? 'При остановке повторяем ДЕМО с лимитом на выбранной свече. Позиции закрываются на следующем доступном открытии.'
+              : 'Просмотр загруженной истории. Задайте остановку до расчёта в параметрах риска.'}
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Открытие МСК</th>
+                <th>Тикер</th>
+                <th>Штук</th>
+                <th>Цена, ₽</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.events
+                .filter((e) => e[0] < r.times[step])
+                .map(([t, s, n, p], i) => (
+                  <tr key={i}>
+                    <td>{when(t)}</td>
+                    <td>{s}</td>
+                    <td>{n}</td>
+                    <td>{f(p)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </article>
+      )}
+      {r && step === null && (
         <>
           <h2>{o.demo ? 'ДЕМО, три синтетических ряда' : 'MOEX ISS, задержанные цены'}</h2>
           <p>
@@ -259,7 +353,7 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
             <table>
               <thead>
                 <tr>
-                  {['Акция', 'Цель', 'Вклад в риск', 'Штук', 'Стоимость, ₽', 'Итог, ₽', 'Пропущено'].map(
+                  {['Акция', 'Цель', 'Вклад в риск', 'Штук', 'Стоимость, ₽', 'Итог, ₽', 'Исключено'].map(
                     (n) => (
                       <th key={n}>{n}</th>
                     ),
@@ -281,9 +375,10 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
               </tbody>
             </table>
             <p>
-              Комиссии {f(r.fees)} ₽. Оборот к стартовому капиталу {pct(r.turnover)}. Доходность после
-              учёта инфляции {pct(r.real)}. При изменении последней цены {r.positions[0].symbol} на{' '}
-              {o.shock}% капитал составил бы {f(r.shocked)} ₽.
+              «Исключено» показывает число свечей бумаги без общего интервала для всей корзины. Комиссии{' '}
+              {f(r.fees)} ₽. Оборот к стартовому капиталу {pct(r.turnover)}. Доходность после учёта
+              инфляции {pct(r.real)}. При изменении последней цены {r.positions[0].symbol} на {o.shock}%
+              капитал составил бы {f(r.shocked)} ₽.
             </p>
             <details>
               <summary>Корреляции на периоде подбора</summary>

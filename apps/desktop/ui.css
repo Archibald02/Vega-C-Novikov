@@ -465,3 +465,11 @@ aside button {
     break-inside: avoid;
   }
 }
+.stop {
+  background: #972139;
+  color: white;
+}
+.stop:hover {
+  background: #72162b;
+  color: white;
+}

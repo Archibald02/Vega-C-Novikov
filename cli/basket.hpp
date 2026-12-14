@@ -184,7 +184,7 @@ inline void run() {
         std::cout << R"({"symbol":")" << p.symbol << R"(","weight":)" << assets[j].weight << R"(,"units":)"
                   << p.units << R"(,"value":)" << p.value << R"(,"pnl":)" << p.pnl << R"(,"risk":)";
         number(v > 1e-16 ? w[j] * dot(c[j], w) / v : unavailable());
-        std::cout << R"(,"excluded":)" << r.excluded[index(j)] << R"(,"rho":)";
+        std::cout << R"(,"excluded":)" << schedule.excluded[index(j)] << R"(,"rho":)";
         array(rho.matrix[j]);
         std::cout << '}';
     }

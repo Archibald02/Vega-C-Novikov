@@ -52,6 +52,12 @@ app.once('browser-window-created', (_, win) => {
         await evaluate('document.querySelectorAll("article table:first-of-type tbody tr").length>=3'),
         true,
       )
+      await click('Пошаговая проверка')
+      await wait('Остановить на этой свече')
+      await click('Следующая свеча')
+      await wait('2 из 96')
+      await click('Остановить на этой свече')
+      await wait('плановая остановка')
       await click('Обучение')
       await wait('Три практических задания')
       console.log('Desktop offline smoke passed')

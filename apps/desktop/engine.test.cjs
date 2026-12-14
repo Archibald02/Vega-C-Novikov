@@ -160,3 +160,18 @@ test('All 35 strategy templates can execute, checked filter settings and selecti
   assert.equal(impossible.test.events.length, 0)
   await assert.rejects(run([200, ...settings.slice(1)]))
 })
+test('Report excludes unmatched intervals before splitting and retains user order', async () => {
+  const symbols = ['ZZZ', 'BBB', 'AAA']
+  const r = await runBasket({ demo: false, symbols }, async (s) =>
+    syntheticSeries(symbols.indexOf(s)).filter((_, i) => s !== 'BBB' || i !== 18),
+  )
+  assert.deepEqual(
+    r.positions.map((p) => p.symbol),
+    symbols,
+  )
+  assert.deepEqual(
+    r.positions.map((p) => p.excluded),
+    [1, 0, 1],
+  )
+  assert.equal(r.days + r.train, 479)
+})
