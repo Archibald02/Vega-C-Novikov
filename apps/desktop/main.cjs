@@ -1,7 +1,7 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron')
+const { app, BrowserWindow, ipcMain, session, dialog } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { quotes, demo, history, calculate, validate } = require('./engine.cjs')
+const { basket, quotes, demo, history, calculate, validate } = require('./engine.cjs')
 const index = pathToFileURL(path.join(__dirname, 'dist/index.html')).href
 const exe = 'quant_worker' + (process.platform === 'win32' ? '.exe' : '')
 const binary = app.isPackaged
@@ -56,13 +56,56 @@ function cancel() {
 ipcMain.on('cancel', (e) => {
   if (trusted(e)) cancel()
 })
-ipcMain.handle('study', async (e, o) => {
+let printing = false
+ipcMain.handle('pdf', async (e) => {
+  if (!trusted(e) || printing) return false
+  printing = true
+  try {
+    const { filePath, canceled } = await dialog.showSaveDialog(win, {
+      title: 'Сохранить текущую страницу в PDF',
+      defaultPath: 'Quant-report.pdf',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })
+    if (canceled || !filePath || !filePath.toLowerCase().endsWith('.pdf')) return false
+    const bytes = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+    await require('node:fs/promises').writeFile(filePath, bytes, { flag: 'wx' })
+    return true
+  } catch {
+    return false
+  } finally {
+    printing = false
+  }
+})
+ipcMain.handle('study', (e, o) => job(e, o, false))
+ipcMain.handle('basket', (e, o) => job(e, o, true))
+async function job(e, o, portfolio) {
   if (!trusted(e)) return { error: 'input' }
   if (active) return { error: 'busy' }
   const controller = (active = new AbortController())
   const timer = setTimeout(() => controller.abort(), 20000)
   try {
+    if (portfolio) {
+      if (!o?.demo) {
+        if (offline) return { error: 'offline' }
+        if (Date.now() - lastRequest < 5000) return { error: 'limit' }
+        lastRequest = Date.now()
+      }
+      return await basket(binary, o, offline, controller.signal)
+    }
     validate(o)
+    if (o.symbol === 'LOCAL') {
+      if (
+        !Array.isArray(o.local) ||
+        o.local.length < 80 ||
+        o.local.length > 5000 ||
+        !o.local.every(
+          (b) =>
+            Array.isArray(b) && b.length === 8 && b.every(Number.isFinite) && b[1] - b[0] === 86400000,
+        )
+      )
+        return { error: 'input' }
+      return await calculate(binary, o.local, o, controller.signal)
+    }
     if (offline && o.symbol !== 'DEMO') return { error: 'offline' }
     if (o.symbol !== 'DEMO') {
       if (Date.now() - lastRequest < 5000) return { error: 'limit' }
@@ -78,7 +121,7 @@ ipcMain.handle('study', async (e, o) => {
     clearTimeout(timer)
     active = null
   }
-})
+}
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_, __, cb) => cb(false))
   session.defaultSession.webRequest.onBeforeRequest(

@@ -31,3 +31,21 @@ for args in ([], ["v2"], ["v1","5"], ["v1","10","10"], ["v1","2","101"]):
     run(args, ok=False)
 for body in (b"", data+b"private", b"x"*1048577):
     run(["v1"], body, False)
+
+# Extra diagnostics must not modify the final-period reference.
+assert len(r["templates"]) == 35
+assert len(r["forecast"]["arima"]) == 6
+assert len(r["forecast"]["sigma"]) == 3
+assert len(r["forecast"]["mid"]) == 30
+assert len(r["ohlc"]) == 480
+assert 0 <= r["selection"][0] <= 1
+assert len(r["seasonal"]) == 5
+assert abs(r["kalman"][1] - 0.008214043195428034) < 1e-10
+assert abs(r["seasonal"][1] - 0.0013988599862925532) < 1e-7
+assert len(r["test"]["reasons"]) == len(r["test"]["events"])
+basic = "-1 0 0 0 0 0 0 0 0 5 1 30 0 5 0 70"
+assert run(["v2", "5", "20", basic]) == r
+run(["v2", "5", "20", basic + " 8"], ok=False)
+run(["v2", "5", "20", "900" + basic[2:]], ok=False)
+run(["basket1"], data, False)
+run(["basket1"], b"0 0 0 0 20 0.2 0.05 0 0\nAAA 501\n", False)

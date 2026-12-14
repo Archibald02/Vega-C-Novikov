@@ -1,3 +1,6 @@
+#include "quant/portfolio.hpp"
+#include "quant/studies.hpp"
+#include <functional>
 #include "experiment.hpp"
 #include "quant/bootstrap.hpp"
 #include <cmath>
@@ -18,7 +21,7 @@ void number(double v) {
     else
         std::cout << "null";
 }
-template<class T> void array(const std::vector<T> &values) {
+template <class T> void array(const std::vector<T> &values) {
     std::cout << '[';
     bool comma = false;
     for (const auto value : values) {
@@ -30,11 +33,13 @@ template<class T> void array(const std::vector<T> &values) {
     std::cout << ']';
 }
 void model(const quant::SimResult &r) {
-    std::cout << R"({"net":)" << r.metrics.total_return
-              << R"(,"loss":)" << r.metrics.max_drawdown
+    std::cout << R"({"net":)" << r.metrics.total_return << R"(,"loss":)" << r.metrics.max_drawdown
               << R"(,"fees":)" << r.metrics.fees << R"(,"turnover":)" << r.metrics.turnover
               << R"(,"equity":)";
     array(r.equity);
+    std::cout << R"(,"ratios":)";
+    array(std::vector<double>{r.metrics.sharpe, r.metrics.sortino, r.metrics.calmar,
+                              r.metrics.execution_cost});
     std::cout << R"(,"drawdowns":)";
     array(r.drawdowns);
     std::cout << R"(,"events":[)";
@@ -44,17 +49,35 @@ void model(const quant::SimResult &r) {
             continue;
         if (comma)
             std::cout << ',';
-        std::cout << '[' << entry.time << ',' << entry.quantity << ',' << entry.price << ',' << entry.cash << ']';
+        std::cout << '[' << entry.time << ',' << entry.quantity << ',' << entry.price << ',' << entry.cash
+                  << ']';
         comma = true;
     }
+    std::cout << R"(],"reasons":[)";
+    comma = false;
+    for (const auto &entry : r.journal)
+        if (entry.quantity) {
+            if (comma)
+                std::cout << ',';
+            std::cout << std::quoted(entry.reason);
+            comma = true;
+        }
     std::cout << "]}";
 }
 } // namespace
 
+#include "timeseries.hpp"
+#include "basket.hpp"
+#include "study_extra.hpp"
 // One bounded stdin experiment per process. Closing the process cancels all work.
 int main(int argc, char **argv) {
     try {
-        if ((argc != 2 && argc != 4) || std::string(argv[1]) != "v1")
+        if (argc == 2 && std::string(argv[1]) == "basket1") {
+            basket::run();
+            return 0;
+        }
+        const bool extended = argc == 5 && std::string(argv[1]) == "v2";
+        if (!extended && ((argc != 2 && argc != 4) || std::string(argv[1]) != "v1"))
             throw std::invalid_argument("version");
         auto x = qpl::read_experiment(std::cin);
         quant::validate_bars(x.bars);
@@ -69,12 +92,14 @@ int main(int argc, char **argv) {
             x.config.strategy.slow = period(argv[3]);
             if (x.config.strategy.fast >= x.config.strategy.slow || x.config.strategy.slow > int(x.split))
                 throw std::invalid_argument("windows");
+            if (extended)
+                extra::settings(x.config, argv[4]);
             result.frozen = x.config;
             result.test = quant::backtest(x.bars, x.config, start);
             result.baseline = quant::buy_hold(x.bars, x.config, start);
         }
         const auto &rule = result.frozen.strategy;
-        const auto features = quant::candle_features(x.bars, rule.fast, rule.slow);
+        const auto features = quant::candle_features(x.bars, rule.fast, rule.slow, rule.indicator_window);
         std::vector<double> prices;
         for (const auto &bar : x.bars)
             prices.push_back(bar.close);
@@ -90,9 +115,8 @@ int main(int argc, char **argv) {
         const auto simulation = quant::backtest(training, result.frozen);
         const auto bootstrap = quant::equity_bootstrap(simulation.equity);
         const auto rolling = quant::walk_forward(training, x.config, 120, 40);
-        std::cout << std::setprecision(17) << R"({"version":1,"fast":)" << rule.fast
-                  << R"(,"slow":)" << rule.slow << R"(,"start":)" << start
-                  << R"(,"test":)";
+        std::cout << std::setprecision(17) << R"({"version":1,"fast":)" << rule.fast << R"(,"slow":)"
+                  << rule.slow << R"(,"start":)" << start << R"(,"test":)";
         model(result.test);
         std::cout << R"(,"base":)";
         model(result.baseline);
@@ -110,8 +134,8 @@ int main(int argc, char **argv) {
             std::cout << ']';
         }
         std::cout << R"(],"stats":)";
-        array(std::vector<double>{stats.mean, stats.sd, stats.q05, stats.median, stats.q95,
-                                  tests.adf, tests.adf_critical5, tests.kpss});
+        array(std::vector<double>{stats.mean, stats.sd, stats.q05, stats.median, stats.q95, tests.adf,
+                                  tests.adf_critical5, tests.kpss});
         std::cout << R"(,"bins":)";
         array(stats.bin_counts);
         std::cout << R"(,"centers":)";
@@ -152,6 +176,22 @@ int main(int argc, char **argv) {
             comma = true;
         }
         std::cout << ']';
+        std::cout << R"(,"ohlc":[)";
+        for (std::size_t i = 0; i < x.bars.size(); ++i) {
+            if (i)
+                std::cout << ',';
+            const auto &b = x.bars[i];
+            array(std::vector<double>{b.open, b.high, b.low, b.close, b.volume});
+        }
+        std::cout << ']';
+        std::cout << R"(,"kalman":)";
+        array(series_lab::kalman(stats.log_returns, x.split - 1));
+        std::cout << R"(,"seasonal":)";
+        array(series_lab::forecast({stats.log_returns}, x.split - 1, true, false));
+        std::cout << R"(,"distributionChecks":)";
+        array(series_lab::diagnostics(stats.log_returns));
+        extra::compare(training, result.frozen);
+        extra::forecast_report(x.bars);
         std::cout << "}\n";
         return 0;
     } catch (const std::exception &) {

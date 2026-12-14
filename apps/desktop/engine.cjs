@@ -112,8 +112,22 @@ function calculate(binary, bars, o, signal) {
       [100000, o.fee / 10000, 0, o.spread, o.slip, 1, 1, 0.01].join(' '),
       ...bars.map((b) => b.join(' ')),
     ].join('\n') + '\n'
+  const args = o.auto ? ['v1'] : ['v1', String(o.fast), String(o.slow)]
+  if (!o.auto && o.rules !== undefined) {
+    if (
+      !Array.isArray(o.rules) ||
+      o.rules.length !== 16 ||
+      o.rules.some((x) => !Number.isSafeInteger(x) || Math.abs(x) > 100000)
+    )
+      throw Error('input')
+    args[0] = 'v2'
+    args.push(o.rules.join(' '))
+  }
+  return execute(binary, args, input, signal)
+}
+function execute(binary, args, input, signal) {
+  signal.throwIfAborted()
   return new Promise((resolve, reject) => {
-    const args = o.auto ? ['v1'] : ['v1', String(o.fast), String(o.slow)]
     const child = spawn(binary, args, { signal, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
     const output = []
     let bytes = 0
@@ -207,3 +221,56 @@ function quotes(symbols, signal) {
 module.exports.quotes = quotes
 module.exports.parseQuotes = parseQuotes
 module.exports.symbolsValid = symbolsValid
+
+function syntheticSeries(index) {
+  if (index === 0) return demo
+  return demo.map(([t, end, o, h, l, c, v, offset], i) => {
+    const factor =
+      (index === 1 ? 1.3 : 0.8) *
+      Math.exp(0.08 * Math.sin(i * (index === 1 ? 0.137 : 0.235)) + 0.025 * Math.cos(i * 0.581 * index))
+    return [t, end, o * factor, h * factor, l * factor, c * factor, v, offset]
+  })
+}
+async function basket(binary, o, offline, signal, fetchBars = history) {
+  if (
+    !o ||
+    typeof o.demo !== 'boolean' ||
+    !Array.isArray(o.symbols) ||
+    o.symbols.length !== 3 ||
+    !symbolsValid(o.symbols) ||
+    !['mode', 'view', 'shock', 'inflation', 'rebalance', 'loss', 'daily', 'fee', 'stop'].every((k) =>
+      Number.isSafeInteger(o[k]),
+    ) ||
+    o.fee < 0 ||
+    o.fee > 100 ||
+    o.rebalance > 500 ||
+    o.loss < 1 ||
+    o.loss > 100 ||
+    o.daily < 1 ||
+    o.daily > 100
+  )
+    throw Error('input')
+  if (offline && !o.demo) throw Error('offline')
+  const input = [
+    [
+      o.mode,
+      o.view,
+      o.shock,
+      o.inflation,
+      o.rebalance,
+      o.loss / 100,
+      o.daily / 100,
+      o.fee / 10000,
+      o.stop,
+    ].join(' '),
+  ]
+  for (let i = 0; i < 3; i++) {
+    signal.throwIfAborted()
+    const symbol = o.demo ? ['DEMOA', 'DEMOB', 'DEMOC'][i] : o.symbols[i]
+    const bars = o.demo ? syntheticSeries(i) : await fetchBars(symbol, signal)
+    input.push(symbol + ' ' + bars.length, ...bars.map((b) => b.join(' ')))
+  }
+  return execute(binary, ['basket1'], input.join('\n') + '\n', signal)
+}
+module.exports.basket = basket
+module.exports.syntheticSeries = syntheticSeries

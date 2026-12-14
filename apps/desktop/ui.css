@@ -392,3 +392,76 @@ progress {
 input.symbols:not([type='checkbox']) {
   max-width: 100%;
 }
+fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+select {
+  display: block;
+  max-width: 100%;
+  font: inherit;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 5px;
+}
+.filter {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.filter label {
+  margin: 5px 0;
+}
+.filter input:not([type='checkbox']) {
+  max-width: 125px;
+}
+.up {
+  color: var(--accent);
+}
+.down {
+  color: var(--warm);
+}
+aside button {
+  padding: 9px 12px;
+}
+.top {
+  flex-wrap: wrap;
+}
+@media print {
+  aside,
+  .top button,
+  button,
+  fieldset,
+  input {
+    display: none !important;
+  }
+  .app {
+    display: block;
+  }
+  .body {
+    max-width: none;
+  }
+  .app,
+  .dark {
+    background: white;
+    color: #172941;
+    --dim: #425068;
+    --ink: #172941;
+    --panel: white;
+    --accent: #066354;
+  }
+  article {
+    overflow: visible;
+    break-inside: auto;
+  }
+  tr,
+  svg {
+    break-inside: avoid;
+  }
+}

@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["*.tsx"]
+  "include": ["*.tsx", "*.ts"]
 }

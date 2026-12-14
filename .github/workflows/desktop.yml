@@ -1,4 +1,4 @@
-name: Electron desktop alpha
+name: Electron desktop beta
 on:
   push:
     paths:
@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 jobs:
-  windows-alpha:
+  windows-beta:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -50,12 +50,12 @@ jobs:
           }
           python tests/worker.py "$dir/resources/quant_worker.exe"
           if ($LASTEXITCODE) { exit 1 }
-          Compress-Archive -Path $dir -DestinationPath QuantPriceLive-8.0-alpha1-Windows-x64.zip
-          (Get-FileHash QuantPriceLive-8.0-alpha1-Windows-x64.zip).Hash | Out-File SHA256.txt -Encoding ascii
+          Compress-Archive -Path $dir -DestinationPath QuantPriceLive-8.0-beta1-Windows-x64.zip
+          (Get-FileHash QuantPriceLive-8.0-beta1-Windows-x64.zip).Hash | Out-File SHA256.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: QuantPriceLive-8.0-alpha1-Windows-x64
+          name: QuantPriceLive-8.0-beta1-Windows-x64
           path: |
-            QuantPriceLive-8.0-alpha1-Windows-x64.zip
+            QuantPriceLive-8.0-beta1-Windows-x64.zip
             SHA256.txt
           if-no-files-found: error

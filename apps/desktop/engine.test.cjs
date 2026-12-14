@@ -72,3 +72,79 @@ test('MOEX snapshots tolerate null book, reject bad prices, dates, and duplicate
   for (const list of [[], ['A', 'A'], ['SBER&'], Array.from({ length: 21 }, (_, i) => String(i))])
     assert.equal(symbolsValid(list), false)
 })
+
+const { basket, syntheticSeries } = require('./engine.cjs')
+const allocation = {
+  demo: true,
+  mode: 1,
+  view: 1,
+  shock: -15,
+  loss: 20,
+  daily: 5,
+  fee: 5,
+  rebalance: 20,
+  inflation: 2,
+  stop: 0,
+  symbols: ['AAA', 'BBB', 'CCC'],
+}
+const runBasket = (params = {}, loader) =>
+  basket(binary, { ...allocation, ...params }, !loader, new AbortController().signal, loader)
+test('Three-asset model matches independent statsmodels estimates', async () => {
+  const r = await runBasket()
+  assert.equal(r.train, 384)
+  assert.equal(r.days, 96)
+  assert.equal(r.times.length, r.equity.length)
+  assert.ok(Math.abs(r.cash + r.positions.reduce((s, p) => s + p.value, 0) - r.equity.at(-1)) < 1e-6)
+  const near = (vector, ref) => ref.forEach((x, i) => assert.ok(Math.abs(vector[i] - x) < 1e-7))
+  near(r.system.trace, [278.5901462123046, 148.2517468278056, 60.811789284750354])
+  near(r.system.beta, [1, 0.5632710332491798, -0.24732375458685352])
+  near([r.system.f, r.system.p], [0.4987240883108297, 0.6077040720994984])
+  assert.ok(Math.abs(r.system.share.reduce((s, v) => s + v, 0) - 1) < 1e-9)
+})
+test('Portfolio inputs stay offline and all allocations ignore future prices', async () => {
+  let calls = 0
+  await assert.rejects(
+    basket(binary, { ...allocation, demo: false }, true, new AbortController().signal, () => ++calls),
+  )
+  assert.equal(calls, 0)
+  const get = async (s) => structuredClone(syntheticSeries(allocation.symbols.indexOf(s)))
+  for (let mode = 0; mode <= 4; mode++) {
+    const a = await runBasket({ mode, demo: false }, get)
+    const b = await runBasket({ mode, demo: false }, async (s) => {
+      const bars = await get(s)
+      for (const bar of bars.slice(384)) for (let j = 2; j <= 5; j++) bar[j] *= 1.5
+      return bars
+    })
+    assert.deepEqual(a.system, b.system)
+    assert.deepEqual(
+      a.positions.map((p) => p.weight),
+      b.positions.map((p) => p.weight),
+    )
+    assert.ok(Math.abs(a.positions.reduce((n, p) => n + p.weight, 0) - 0.8) < 1e-8)
+  }
+  const swapped = await runBasket({ mode: 2, demo: false, symbols: ['CCC', 'AAA', 'BBB'] }, get)
+  assert.deepEqual(
+    swapped.positions.map((p) => p.symbol),
+    ['CCC', 'AAA', 'BBB'],
+  )
+  const stopped = await runBasket({ stop: 4 })
+  assert.equal(stopped.halt, 'MANUAL_STOP')
+  assert.ok(stopped.positions.every((p) => p.units === 0))
+})
+test('All 35 strategy templates can execute, checked filter settings and selection diagnostics', async () => {
+  const run = (rules) =>
+    calculate(binary, demo, { ...options, auto: false, rules }, new AbortController().signal)
+  const settings = [-1, 0, 0, 0, 0, 0, 0, 0, 0, 5, 1, 30, 0, 5, 0, 70]
+  const ref = await run(settings)
+  assert.equal(ref.templates.length, 35)
+  assert.equal(ref.forecast.arima.length, 6)
+  assert.equal(ref.forecast.mid.length, 30)
+  for (const [i] of ref.templates) {
+    const r = await run([i, ...settings.slice(1)])
+    assert.equal(r.test.equity.length, 92)
+    assert.deepEqual(r.selection, ref.selection)
+  }
+  const impossible = await run([-1, 0, 0, 0, 0, 0, 0, 0, 1, 5, 0, 110, 0, 5, 0, 70])
+  assert.equal(impossible.test.events.length, 0)
+  await assert.rejects(run([200, ...settings.slice(1)]))
+})

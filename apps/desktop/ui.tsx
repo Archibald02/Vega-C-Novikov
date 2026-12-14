@@ -1,3 +1,6 @@
+import { Portfolio } from './portfolio'
+import { Rules, Forecast, Candles, forecastSchema, riskSettings } from './research'
+import { templateNames } from './templates'
 import { useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Market } from './market'
@@ -6,8 +9,10 @@ import './ui.css'
 
 const vector = z.array(z.number()).max(5001)
 const model = z.object({
+  ratios: z.array(z.number().nullable()).length(4),
   net: z.number(),
   loss: z.number(),
+  reasons: z.array(z.string()),
   fees: z.number(),
   turnover: z.number(),
   equity: vector,
@@ -22,6 +27,13 @@ const response = z.object({
   slow: z.number(),
   start: z.number(),
   dates: vector.min(10),
+  kalman: vector,
+  seasonal: vector,
+  distributionChecks: z.array(z.number().nullable()).length(5),
+  forecast: forecastSchema,
+  ohlc: z.array(vector.length(5)),
+  templates: z.array(z.tuple([z.number(), z.string(), z.number(), z.number(), z.number()])),
+  selection: z.array(z.number().nullable()).length(2),
   features: z.array(z.array(z.number().nullable()).length(14)).min(80).max(5000),
   training: z.number(),
   stress: vector.length(6),
@@ -35,13 +47,24 @@ const response = z.object({
   pacf: z.array(z.number().nullable()),
 })
 type Study = z.infer<typeof response>
-const defaults = { symbol: 'DEMO', auto: true, fast: 5, slow: 20, fee: 5, spread: 2, slip: 2 }
-type Settings = typeof defaults
+const defaults = {
+  rules: riskSettings,
+  symbol: 'DEMO',
+  auto: true,
+  fast: 5,
+  slow: 20,
+  fee: 5,
+  spread: 2,
+  slip: 2,
+}
+type Settings = typeof defaults & { local?: number[][] }
 declare global {
   interface Window {
     quant: {
       quotes: (s: string[]) => Promise<unknown>
       stopQuotes: () => void
+      basket: (s: unknown) => Promise<unknown>
+      pdf: () => Promise<boolean>
       offline: boolean
       study: (s: Settings) => Promise<unknown>
       cancel: () => void
@@ -68,7 +91,19 @@ const fmt = (v: number | null, dp = 2) =>
   v == null ? '—' : v.toLocaleString('ru-RU', { maximumFractionDigits: dp, minimumFractionDigits: dp })
 const pct = (v: number | null) => (v == null ? '—' : fmt(100 * v) + ' %')
 const date = (ms: number) => new Date(ms).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })
-const labels = ['Начало', 'Рынок', 'Стратегия', 'Результат', 'Аналитика', 'Сделки', 'Устойчивость']
+const labels = [
+  'Начало',
+  'Рынок',
+  'Стратегия',
+  'Результат',
+  'Аналитика',
+  'Сделки',
+  'Устойчивость',
+  'Прогноз',
+  'Портфель',
+  'Проект',
+  'Обучение',
+]
 const icons = [
   'M3 10 12 3 21 10V21H15V14H9V21H3Z',
   'M4 3V21 M2 8H6V15H2Z M12 4V19 M10 6H14V12H10Z M20 9V22 M18 12H22V18H18Z',
@@ -77,6 +112,10 @@ const icons = [
   'M4 20V14H8V20ZM10 20V4H14V20ZM16 20V9H20V20Z',
   'M5 3H19V21H5ZM8 8H16M8 12H16M8 16H12',
   'M3 4H21V20H3ZM3 12H21M9 4V20M15 4V20',
+  'M3 18L10 11L14 14L21 5M14 5H21V12',
+  'M3 6H21V21H3ZM8 6V3H16V6M3 12H21M12 10V15',
+  'M3 4H10L13 7H21V21H3Z',
+  'M12 6Q7 2 2 5V19Q7 16 12 20Q17 16 22 19V5Q17 2 12 6V20',
 ]
 function Chart({
   a,
@@ -147,9 +186,55 @@ function Chart({
     </>
   )
 }
-function Report({ r, tab }: { r: Study; tab: number }) {
+function Report({
+  r,
+  tab,
+  title,
+  choose,
+}: {
+  r: Study
+  tab: number
+  title: string
+  choose: (id: number) => void
+}) {
   const [loss, setLoss] = useState(false)
   const { test, base } = r
+  if (tab === 7)
+    return (
+      <>
+        <Forecast data={r.forecast} />
+        <article>
+          <h2>Сравнение прогнозов логарифмической доходности</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Модель</th>
+                <th>MAE</th>
+                <th>RMSE</th>
+                <th>Следующая свеча</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[r.kalman, r.seasonal].map((v, i) => (
+                <tr key={i}>
+                  <td>{i ? 'SARIMA (1,1,0) × (1,0,0), период 5' : 'Фильтр Калмана'}</td>
+                  {v.length ? (
+                    v.slice(0, 3).map((x, k) => <td key={k}>{pct(x)}</td>)
+                  ) : (
+                    <td colSpan={3}>Нет устойчивой оценки</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            Фильтр локального уровня с отношением дисперсий 0,01. Для SARIMA берём логарифмы цен и
+            оцениваем параметры на первых 80% данных. Сравнение ведётся на оставшемся участке до
+            обновления состояния.
+          </p>
+        </article>
+      </>
+    )
   if (tab === 6)
     return (
       <>
@@ -157,7 +242,45 @@ function Report({ r, tab }: { r: Study; tab: number }) {
           Все проверки ниже используют только первые {r.start - 5} свечей. Финальные данные исключены.
         </p>
         <article>
+          <h2>Риск подбора под историю</h2>
+          <div className="row">
+            <b>PBO {pct(r.selection[0])}</b>
+            <b>Deflated Sharpe {pct(r.selection[1])}</b>
+          </div>
+          <p>
+            Для {r.templates.length} шаблонов PBO показывает долю из 20 разбиений, где победитель
+            оказался в нижней половине на дополнении. DSR учитывает число попыток и форму распределения.
+            Допущение о независимости похожих правил может искажать оценку.
+          </p>
+          <details>
+            <summary>Сравнить шаблоны на обучении</summary>
+            <table>
+              <thead>
+                <tr>
+                  <th>Настроить</th>
+                  <th>Доходность</th>
+                  <th>Просадка</th>
+                  <th>Исполнений</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.templates.map(([id, name, net, dd, n]) => (
+                  <tr key={id}>
+                    <td>
+                      <button onClick={() => choose(id)}>{name}</button>
+                    </td>
+                    <td>{pct(net)}</td>
+                    <td>{pct(dd)}</td>
+                    <td>{n}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </article>
+        <article>
           <h2>Чувствительность к периодам SMA</h2>
+          <p>Для правил, которые не используют SMA, результат по сетке одинаков.</p>
           <p>
             В каждой ячейке указаны периоды быстрой и медленной средних, а также доходность за обучающий
             период.
@@ -245,8 +368,8 @@ function Report({ r, tab }: { r: Study; tab: number }) {
       <article>
         <h2>Виртуальные исполнения</h2>
         <p>
-          Сигнал формируется на закрытии. Сделка проходит на следующем открытии. Оставшаяся позиция
-          закрывается в конце проверки.
+          Обычные сигналы исполняются после закрытия с заданной задержкой. Защитные уровни могут
+          сработать внутри свечи. Оставшаяся позиция закрывается в конце проверки.
         </p>
         <table>
           <thead>
@@ -256,6 +379,7 @@ function Report({ r, tab }: { r: Study; tab: number }) {
               <th>Акции</th>
               <th>Цена, ₽</th>
               <th>Остаток, ₽</th>
+              <th>Причина</th>
             </tr>
           </thead>
           <tbody>
@@ -266,12 +390,13 @@ function Report({ r, tab }: { r: Study; tab: number }) {
                 <td>{Math.abs(q)}</td>
                 <td>{fmt(p)}</td>
                 <td>{fmt(c)}</td>
+                <td>{reason(test.reasons[j])}</td>
               </tr>
             ))}
           </tbody>
         </table>
         {!test.events.length && <p>Сделок за этот период нет.</p>}
-        {test.events.length > 0 && (
+        {test.events.length > 0 && title.startsWith('SMA ') && (
           <details>
             <summary>Почему произошла первая покупка?</summary>
             {r.features
@@ -294,8 +419,28 @@ function Report({ r, tab }: { r: Study; tab: number }) {
           <p>Весь ряд, включая финальный период. {r.features.length} дневных свечей.</p>
           <Chart a={r.features.map((f) => f[1]!)} times={r.features.map((f) => f[0]!)} />
         </article>
+        <Candles bars={r.ohlc} times={r.features.map((f) => f[0]!)} />
         <div className="cols">
           <article>
+            <details>
+              <summary>Разброс, выбросы и периодичность</summary>
+              {[
+                'MAD логдоходностей',
+                'Выбросы за 3,5 робастных σ',
+                'Энтропия знака, бит',
+                'Доля энергии деталей Хаара',
+                'Пик периодограммы, свечей',
+              ].map((k, i) => (
+                <div className="row" key={k}>
+                  {k}
+                  <b>{fmt(r.distributionChecks[i], i === 1 ? 0 : 4)}</b>
+                </div>
+              ))}
+              <p>
+                Пик спектра по окну Ханна показывает наиболее сильное колебание в выборке. Повторение
+                цикла не гарантируется.
+              </p>
+            </details>
             <h2>Последняя свеча</h2>
             {[
               'Цена',
@@ -403,9 +548,7 @@ function Report({ r, tab }: { r: Study; tab: number }) {
           <button onClick={() => setLoss(!loss)}>{loss ? 'Капитал' : 'Просадка'}</button>
         </div>
         <div className="legend">
-          <strong>
-            ━ SMA {r.fast}/{r.slow}
-          </strong>
+          <strong>━ {title}</strong>
           <span>┄ Купить и держать</span>
         </div>
         <Chart
@@ -416,8 +559,26 @@ function Report({ r, tab }: { r: Study; tab: number }) {
         />
         <p>
           {test.net < 0 && base.net < 0 ? 'Обе стратегии потеряли деньги. ' : ''}Проверено свечей —{' '}
-          {r.dates.length}. Разница доходностей SMA и удержания составила {fmt(difference)} п. п.
+          {r.dates.length}. Разница доходностей правила и удержания составила {fmt(difference)} п. п.
         </p>
+        <details>
+          <summary>Метрики риска и издержек</summary>
+          {[
+            'Sharpe на свечу',
+            'Sortino на свечу',
+            'Calmar по годовой доходности',
+            'Издержки исполнения, ₽',
+          ].map((name, i) => (
+            <div className="row" key={name}>
+              {name}
+              <b>{fmt(test.ratios[i], 3)}</b>
+            </div>
+          ))}
+          <p>
+            Безрисковая ставка равна нулю. Стратегия учитывает комиссию отдельно. Прочерк означает, что
+            расчёт недоступен.
+          </p>
+        </details>
         <table>
           <thead>
             <tr>
@@ -430,7 +591,7 @@ function Report({ r, tab }: { r: Study; tab: number }) {
           <tbody>
             {[test, base].map((m, i) => (
               <tr key={i}>
-                <td>{i ? 'Удержание' : 'SMA'}</td>
+                <td>{i ? 'Удержание' : 'Правило'}</td>
                 <td>{pct(m.net)}</td>
                 <td>{pct(m.loss)}</td>
                 <td>{fmt(m.fees)} ₽</td>
@@ -442,10 +603,38 @@ function Report({ r, tab }: { r: Study; tab: number }) {
     </>
   )
 }
+function reason(s: string) {
+  if (s.includes('both touched'))
+    return s.includes('stop-first') ? 'Два уровня, сначала стоп' : 'Два уровня, сначала цель'
+  if (s.startsWith('stop')) return 'Стоп'
+  if (s.startsWith('target')) return 'Цель'
+  if (s.includes('end of')) return 'Конец периода'
+  if (s.includes('PARTIAL')) return 'Частичная продажа'
+  if (s.includes('BUY')) return 'Правило входа'
+  if (s.includes('time')) return 'Срок позиции'
+  return 'Выход из позиции'
+}
+const project = z
+  .object({
+    version: z.literal(1),
+    options: z
+      .object({
+        symbol: z.string().regex(/^[A-Z0-9]{1,12}$/),
+        auto: z.boolean(),
+        fast: z.number().int().min(2).max(100),
+        slow: z.number().int().min(2).max(100),
+        fee: z.number().min(0).max(100),
+        slip: z.number().min(0).max(100),
+        spread: z.number().min(0).max(100),
+        rules: z.array(z.number().int().min(-100000).max(100000)).length(16),
+      })
+      .strict(),
+  })
+  .strict()
 function App() {
   const [tab, go] = useState(0),
     [dark, theme] = useState(false),
-    [o, edit] = useState(defaults)
+    [o, edit] = useState<Settings>(defaults)
   const [result, set] = useState<Study>(),
     [busy, working] = useState(false),
     [error, fail] = useState('')
@@ -453,7 +642,7 @@ function App() {
     revision = useRef(0),
     opened = useRef(new Set<string>())
   const change = (x: Partial<Settings>) => {
-    edit({ ...o, ...x })
+    edit({ ...o, ...x, ...(x.symbol !== undefined ? { local: undefined } : {}) })
     set(undefined)
     fail('')
   }
@@ -497,6 +686,71 @@ function App() {
       if (id === revision.current) working(false)
     }
   }
+  const [notice, notify] = useState('')
+  function choose(id: number) {
+    change({ auto: false, rules: [id, ...riskSettings.slice(1)], fast: 5, slow: 20 })
+    go(2)
+  }
+  const title =
+    o.auto || o.rules.every((x, i) => x === riskSettings[i])
+      ? 'SMA ' + result?.fast + '/' + result?.slow
+      : o.rules[8] || o.rules[12] || o.rules[4]
+        ? 'Свой набор правил'
+        : templateNames[o.rules[0]] || 'Свой набор правил'
+  async function openFile(file: File) {
+    try {
+      if (file.size > 4194304) throw Error()
+      const raw = JSON.parse(await file.text())
+      if (raw?.format === 'QuantPriceLive' || raw?.format === 'QuantPriceLiveSnapshot') {
+        const selected =
+          raw.format === 'QuantPriceLive' &&
+          raw.schema === 1 &&
+          typeof raw.selected === 'string' &&
+          Object.hasOwn(raw.series, raw.selected)
+            ? raw.series[raw.selected]
+            : raw.format === 'QuantPriceLiveSnapshot' && [6, 7, 8].includes(raw.schema)
+              ? raw.bars
+              : null
+        const local = z.array(vector.length(8)).min(80).max(5000).parse(selected)
+        if (local.some((b) => b[1] - b[0] !== 86400000)) throw Error()
+        edit({ ...defaults, symbol: 'LOCAL', local })
+        set(undefined)
+        fail('')
+        notify(
+          'Импортированы только дневные свечи. Проверьте источник. Прежние правила, результаты и целостность снимка не подтверждены.',
+        )
+        go(2)
+        return
+      }
+      const x = project.parse(raw).options
+      if (
+        x.symbol === 'LOCAL' ||
+        x.fast >= x.slow ||
+        x.rules[0] < -1 ||
+        x.rules[0] >= templateNames.length ||
+        (window.quant.offline && x.symbol !== 'DEMO')
+      )
+        throw Error()
+      change(x)
+      go(2)
+    } catch {
+      notify(
+        'Неподдерживаемый файл. Выберите настройки Electron v1, дневной проект Qt или снимок с 80–5000 свечами.',
+      )
+    }
+  }
+  function save() {
+    const data = URL.createObjectURL(
+      new Blob([JSON.stringify({ version: 1, options: { ...o, local: undefined } }, null, 2)], {
+        type: 'application/json',
+      }),
+    )
+    const a = document.createElement('a')
+    a.href = data
+    a.download = 'strategy.qpl-settings.json'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(data), 2000)
+  }
   const demo = o.symbol === 'DEMO'
   return (
     <div className={dark ? 'app dark' : 'app'}>
@@ -509,7 +763,15 @@ function App() {
         </header>
         <small>Исследование</small>
         {labels.map((s, i) => (
-          <button key={i} disabled={busy} aria-current={tab === i} onClick={() => go(i)}>
+          <button
+            key={i}
+            disabled={busy}
+            aria-current={tab === i}
+            onClick={() => {
+              go(i)
+              window.scrollTo(0, 0)
+            }}
+          >
             <svg viewBox="0 0 24 24">
               <path d={icons[i]} />
             </svg>
@@ -518,25 +780,43 @@ function App() {
         ))}
         <footer>
           <button onClick={() => theme(!dark)}>{dark ? '☀ Светлая тема' : '◐ Тёмная тема'}</button>
-          <small>8.0 alpha 1 / C++17</small>
+          <small>8.0 beta 1 / C++17</small>
         </footer>
       </aside>
       <main>
         <div className="top">
           <span className="badge">
-            {tab === 1 && !window.quant.offline
-              ? 'Рынок / MOEX ISS с задержкой'
-              : demo
-                ? 'ДЕМО / Синтетические цены'
-                : 'MOEX ISS / С задержкой'}
+            {tab === 8
+              ? 'Портфель / Учебная модель'
+              : o.local && tab !== 1
+                ? 'ЛОКАЛЬНЫЙ РЯД / источник не проверен'
+                : tab === 1 && !window.quant.offline
+                  ? 'Рынок / MOEX ISS с задержкой'
+                  : demo
+                    ? 'ДЕМО / Синтетические цены'
+                    : 'MOEX ISS / С задержкой'}
           </span>
           <span>Только виртуальные сделки</span>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              const ok = await window.quant.pdf()
+              notify(ok ? 'PDF сохранён' : 'PDF не создан. Выберите новое имя файла.')
+            }}
+          >
+            Сохранить PDF
+          </button>
         </div>
         <div className="body">
           <h1>{tab === 0 ? 'Проверим стратегию на истории' : labels[tab]}</h1>
+          {notice && (
+            <div role="status">
+              {notice} <button onClick={() => notify('')}>Закрыть</button>
+            </div>
+          )}
           {busy ? (
             <article role="status">
-              <h2>{demo ? 'Проверяем стратегию…' : 'Загружаем закрытые свечи и считаем…'}</h2>
+              <h2>{demo || o.local ? 'Проверяем стратегию…' : 'Загружаем закрытые свечи и считаем…'}</h2>
               <progress />
               <button
                 onClick={() => {
@@ -551,7 +831,7 @@ function App() {
             </article>
           ) : (
             <>
-              {error && (
+              {error && tab < 8 && (
                 <article role="alert">
                   <p>{error}</p>
                   <button onClick={() => run(defaults)}>Открыть ДЕМО</button>
@@ -644,10 +924,14 @@ function App() {
               )}
               {tab === 2 && (
                 <article>
-                  <h2>{o.symbol} / Пересечение SMA</h2>
+                  <h2>
+                    {o.symbol} /{' '}
+                    {o.auto || o.rules[0] === -1 ? 'Пересечение SMA' : templateNames[o.rules[0]]}
+                  </h2>
                   <p>
-                    Покупаем после пересечения быстрой средней с медленной снизу вверх. Продаём при
-                    обратном пересечении. Начальный капитал 100 000 ₽.
+                    Начальный капитал 100 000 ₽. В автоматическом режиме покупаем после пересечения
+                    средних снизу вверх и продаём при обратном пересечении. Для своего правила выключите
+                    подбор.
                   </p>
                   <label>
                     <input
@@ -657,9 +941,10 @@ function App() {
                     />{' '}
                     Подобрать периоды на первых 80% истории
                   </label>
+                  {!o.auto && <Rules values={o.rules} update={(rules) => change({ rules })} />}
                   <div className="fields">
                     {(['fast', 'slow', 'fee', 'spread', 'slip'] as const).map((k, i) =>
-                      i < 2 && o.auto ? null : (
+                      i < 2 && (o.auto || o.rules[0] >= 0) ? null : (
                         <label key={k}>
                           {
                             [
@@ -690,15 +975,65 @@ function App() {
                   </button>
                 </article>
               )}
+              {tab === 8 && <Portfolio errors={errors} />}
+              {tab === 9 && (
+                <article>
+                  <h2>Настройки стратегии</h2>
+                  <p>
+                    Файл содержит тикер, параметры правила и издержки. Цены и ключи в него не входят. При
+                    открытии данные не запрашиваются автоматически.
+                  </p>
+                  <button className="primary" disabled={!!o.local} onClick={save}>
+                    Сохранить настройки
+                  </button>
+                  <label>
+                    Открыть настройки, дневной проект Qt или снимок
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0]
+                        if (f) openFile(f)
+                      }}
+                    />
+                  </label>
+                  <p>
+                    Из Qt импортируется только выбранный дневной ряд. Для полного воспроизведения старого
+                    проекта используйте 7.x. Для экспорта открытой страницы нажмите «Сохранить PDF».
+                  </p>
+                </article>
+              )}
+              {tab === 10 && (
+                <article>
+                  <h2>Три практических задания</h2>
+                  <h3>1. Проверьте риски</h3>
+                  <p>
+                    Запустите пример и сравните просадки. Почему меньшая просадка не означает прибыль?
+                  </p>
+                  <button onClick={() => run(defaults)}>Запустить пример</button>
+                  <h3>2. Измените расходы</h3>
+                  <p>
+                    Удвойте комиссию в «Стратегии» и сравните итоговые суммы. Повторная проверка того же
+                    периода уже не независима.
+                  </p>
+                  <button onClick={() => go(2)}>Изменить комиссию</button>
+                  <h3>3. Соберите портфель</h3>
+                  <p>
+                    Сравните равные доли с HRP. Изучите, чем отличается доля капитала от вклада в риск.
+                  </p>
+                  <button onClick={() => go(8)}>Перейти к портфелю</button>
+                </article>
+              )}
               {tab >= 3 &&
+                tab <= 7 &&
                 (result ? (
                   <>
                     <div className="context">
-                      {o.symbol} / SMA {result.fast} и {result.slow} / Проверка МСК, до правой границы /{' '}
+                      {o.symbol} / {title} / Проверка МСК, до правой границы /{' '}
                       {date(result.features[result.start][0]!)} – {date(result.dates.at(-1)!)}{' '}
                       {seen && ' / Повторная проверка'}
                     </div>
-                    <Report key={tab} r={result} tab={tab} />
+                    <Report key={tab} r={result} tab={tab} title={title} choose={choose} />
                     <button className="primary" onClick={() => go(tab === 3 ? 5 : 3)}>
                       {tab === 3 ? 'Разобрать сделки' : 'К результату'}
                     </button>{' '}

@@ -42,6 +42,18 @@ app.once('browser-window-created', (_, win) => {
       await wait('Попробовать на примере')
       await click('Попробовать на примере')
       await wait('Повторная проверка')
+      await click('Прогноз')
+      await wait('Монте-Карло')
+      await click('Портфель')
+      await wait('Рассчитать портфель')
+      await click('Рассчитать портфель')
+      await wait('Виртуальный счёт')
+      assert.equal(
+        await evaluate('document.querySelectorAll("article table:first-of-type tbody tr").length>=3'),
+        true,
+      )
+      await click('Обучение')
+      await wait('Три практических задания')
       console.log('Desktop offline smoke passed')
       clearTimeout(timeout)
       app.exit(0)
