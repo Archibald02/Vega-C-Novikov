@@ -5,7 +5,7 @@
 [Оглавление](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/README.md), [План из 185 пунктов](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/roadmap.md), [English](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/english.md)
 
 Quant Price Live — учебное приложение на C++17 и Qt 6. В нём можно открыть котировки российских акций, проверить правило на исторических свечах и посмотреть, почему и по какой цене исполнилась виртуальная сделка.
-[Бета-версия на React и Electron](apps/desktop/README.md), [сборки Windows x64](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/desktop.yml), [готовность и ограничения](docs/desktop-plan.md). Стабильный выпуск 7.x остаётся доступным отдельно.
+[Бета-версия на React и Electron](https://github.com/Archibald02/Vega-C-Novikov/blob/main/apps/desktop/README.md), [сборки Windows x64](https://github.com/Archibald02/Vega-C-Novikov/actions/workflows/desktop.yml), [готовность и ограничения](https://github.com/Archibald02/Vega-C-Novikov/blob/main/docs/desktop-plan.md). Стабильный выпуск 7.x остаётся доступным отдельно.
 
 
 [Скачать для Windows](https://github.com/Archibald02/Vega-C-Novikov/releases/latest), [Маршрут защиты](docs/defense.md), [Функциональные требования](#functional-requirements), [Архитектура](#architecture), [Тесты и исследования](docs/research.md)
