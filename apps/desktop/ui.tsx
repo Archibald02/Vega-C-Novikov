@@ -26,6 +26,10 @@ const response = z.object({
   version: z.literal(1),
   test: model,
   signals: vector,
+  trace: z.array(z.tuple([z.string(),z.number(),z.number(),z.number(),z.number(),z.number(),z.number(),z.number(),z.number()])).max(5000),
+  resampling: z.array(z.number().nullable()).length(6),
+  scaling: z.array(z.number().nullable()).length(4),
+  scenarios: z.array(z.number().nullable()).max(9),
   relative: z.array(z.number().nullable()).length(7),
   base: model,
   fast: z.number(),
@@ -209,6 +213,21 @@ function Chart({
     </>
   )
 }
+const gates: Record<string,string> = {
+  'predefined end': 'Закрытие позиции в конце теста',
+  halt: 'Торговля остановлена по лимиту',
+  'session halt': 'До конца сессии действует ограничение',
+  'exit pending': 'Ожидается исполнение выхода',
+  'entry pending': 'Ожидается исполнение входа',
+  'partial pending': 'Ожидается частичный выход',
+  'higher exit blocked': 'Выход заблокирован старшим периодом',
+  holding: 'Позиция остаётся открытой',
+  cooldown: 'Действует пауза после сделки',
+  'entry limit': 'Исчерпан дневной лимит входов',
+  'higher entry blocked': 'Вход заблокирован старшим периодом',
+  confirmation: 'Ждём подтверждения',
+  'no entry condition': 'Условия для входа нет',
+}
 function Review({ r }: { r: Study }) {
   const [position, move] = useState(0)
   const [notes, update] = useState<Record<number, string>>({})
@@ -216,6 +235,7 @@ function Review({ r }: { r: Study }) {
   const times = bars.map(f => f[0]!)
   const index = Math.min(position, bars.length - 1)
   const current = times[index]
+  const [gate,before,after,buy,sell,cooldown,entryWait,exitWait,held]=r.trace[index]
   const [open, high, low, close] = r.ohlc[r.start + index]
   const trades = r.test.events.map(([time, units, fill], j) => ({
     time, units, fill, why: reason(r.test.reasons[j] || ''),
@@ -239,6 +259,10 @@ function Review({ r }: { r: Study }) {
     <input className="scrub" type="range" min="0" max={times.length-1} value={index}
       aria-label="День проверки" onChange={e => move(Number(e.target.value))} />
     <strong>Открытие {fmt(open)}, максимум {fmt(high)}, минимум {fmt(low)}, закрытие {fmt(close)} ₽</strong>
+    <h3>{gates[gate] || 'Состояние на закрытии'}</h3>
+    <p>Позиция до свечи {before} шт., после {after} шт. Срок удержания {held} свечей.
+      Подтверждений входа {buy}, выхода {sell}. Пауза {cooldown}, задержка входа {entryWait},
+      выхода {exitWait}.</p>
     <p>На закрытии условие входа {(r.signals[index] & 1) ? 'выполнено' : 'не выполнено'},
       выхода {(r.signals[index] & 2) ? 'выполнено' : 'не выполнено'}.
       Подтверждение, лимиты и задержка могут изменить решение. Сделки этого дня могли быть запланированы ранее.</p>
@@ -276,6 +300,7 @@ function Report({
   choose: (id: number) => void
 }) {
   const [loss, setLoss] = useState(false)
+  const [tax, rate] = useState(0)
   const { test, base } = r
   if (tab === 7)
     return (
@@ -358,6 +383,26 @@ function Report({
           Все проверки ниже используют только первые {r.start - 5} свечей. Финальные данные исключены.
         </p>
         <article>
+          <details>
+            <summary>Случайные даты старта и порядок сделок</summary>
+            <p>Для 20 стартов из первой половины периода подбора результат от {pct(r.resampling[0])}
+              до {pct(r.resampling[2])}. Медиана {pct(r.resampling[1])}, у удержания {pct(r.resampling[3])}.
+              Даты могут повторяться, финиш общий. Начальное значение генератора 42.</p>
+            <p>Закрытых сделок {r.resampling[4]}. Переставляем их денежные результаты 200 раз
+              без пересчёта размера позиций. Квантиль 95% максимальной просадки по завершённым
+              сделкам {pct(r.resampling[5])}. Нужно минимум три сделки.</p>
+          </details>
+          {r.scenarios.length===9 && <details>
+            <summary>Что изменится без лучших сделок</summary>
+            <p>На периоде подбора исключено прибыльных входов {r.scenarios[4]}.
+              Стратегия пересчитана заново. Такой выбор возможен только задним числом.</p>
+            {['Исходные правила','Удержание','Две ступени и скользящий стоп 3%','Без лучших входов'].map((name,i)=>
+              <div className="row" key={name}>{name}<b>{pct(r.scenarios[i])}</b></div>)}
+            <p>Первая комиссия с неположительным результатом на сетке от 0 до 100 б.п. с шагом 2 б.п.
+              {' '}{r.scenarios[5] == null ? 'не найдена' : r.scenarios[5]+' б.п.'}.</p>
+            <p>Результаты по состояниям предшествующих 20 свечей. Рост выше 2% — {pct(r.scenarios[6])},
+              падение ниже −2% — {pct(r.scenarios[7])}, остальные дни — {pct(r.scenarios[8])}.</p>
+          </details>}
           <h2>Риск подбора под историю</h2>
           <div className="row">
             <b>PBO {pct(r.selection[0])}</b>
@@ -553,11 +598,25 @@ function Report({
           <p>Весь ряд, включая финальный период. {r.features.length} дневных свечей.</p>
           <Chart a={r.features.map((f) => f[1]!)} times={r.features.map((f) => f[0]!)} />
         </article>
+        <details>
+          <summary>Календарь перерывов между дневными свечами</summary>
+          <p>Даты по Москве. Выходные и праздники входят в число пропущенных календарных дней.
+            По ценам нельзя установить причину перерыва. Показаны последние 50 интервалов.</p>
+          {r.features.slice(1).map((f,i)=>({from:r.features[i][0]!,to:f[0]!}))
+            .filter(d=>d.to-d.from>86400000).slice(-50).map(d=>
+              <div className="row" key={d.from}>{date(d.from)} – {date(d.to)}
+                <b>Дней без свечи {Math.round((d.to-d.from)/86400000)-1}</b></div>)}
+        </details>
         <Candles bars={r.ohlc} times={r.features.map((f) => f[0]!)} />
         <div className="cols">
           <article>
             <details>
               <summary>Разброс, выбросы и периодичность</summary>
+              <p>Показатель Хёрста по размаху R/S {fmt(r.scaling[0],3)}. На коротких рядах оценка
+                нестабильна и не доказывает наличие долгой памяти.</p>
+              <p>Хвостовой индекс Хилла {fmt(r.scaling[1],4)}. Оценка 99% квантили потерь
+                по логарифмической доходности {pct(r.scaling[2])}. Для оценки нужны хотя бы
+                10 превышений порога. Предположение о степенном хвосте может не выполняться.</p>
               {[
                 'MAD логдоходностей',
                 'Выбросы за 3,5 робастных σ',
@@ -697,6 +756,12 @@ function Report({
         </p>
         <details>
           <summary>Метрики риска и издержек</summary>
+          <label>Условный налог на положительный итог, %
+            <input type="number" min="0" max="100" value={tax}
+              onChange={e=>rate(Math.min(100,Math.max(0,+e.target.value)))}/>
+          </label>
+          <p>После условного налога {fmt(test.equity.at(-1)! - Math.max(0,test.equity.at(-1)!-test.equity[0])*tax/100)} ₽.
+            Учебный сценарий без вычетов и переноса убытков. Исходные метрики не меняются.</p>
           {['Альфа за свечу','Бета к удержанию','Трейнор за свечу','Омега','Индекс просадок Ulcer',
             'Ошибка следования','Информационное отношение'].map((name,i)=>
             <div className="row" key={name}>{name}<b>{fmt(r.relative[i],5)}</b></div>)}
@@ -773,6 +838,7 @@ const project = z
   })
   .strict()
 function App() {
+  const [history, versions] = useState<Array<{options:Settings; title:string; net:number; loss:number; last:number}>>([])
   const [favorites, remember] = useState('')
   const [tab, go] = useState(0),
     [dark, theme] = useState(false),
@@ -810,6 +876,8 @@ function App() {
       const r = response.parse(raw)
       if (
         r.start + r.dates.length !== r.features.length ||
+        r.ohlc.length !== r.features.length || r.signals.length !== r.dates.length ||
+        r.trace.length !== r.dates.length ||
         [r.base, r.test].some(
           (m) => m.equity.length !== r.dates.length + 1 || m.drawdowns.length !== m.equity.length,
         )
@@ -820,6 +888,11 @@ function App() {
       if (opened.current.size >= 256 && !opened.current.has(key))
         opened.current.delete(opened.current.values().next().value!)
       opened.current.add(key)
+      if (!options.local) versions(old=>[{
+        options, title: options.symbol+' / '+(options.auto ? 'Автоподбор' : options.visual ? 'Вложенные правила' :
+          templateNames[options.rules[0]] || 'SMA')+' '+r.fast+'/'+r.slow,
+        net:r.test.net, loss:r.test.loss, last:r.dates.at(-1)!
+      },...old.slice(0,11)])
       set(r)
       go(3)
     } catch {
@@ -1181,6 +1254,25 @@ function App() {
               {tab === 8 && <Portfolio errors={errors} />}
               {tab === 9 && (
                 <article>
+                  {history.length>0 && <details>
+                    <summary>Версии стратегий за сеанс ({history.length})</summary>
+                    <p>Последние 12 расчётов для ДЕМО и MOEX. Различия показаны относительно текущих
+                      настроек. При повторном запросе история MOEX может измениться.</p>
+                    {history.map((h,i)=>{
+                      const names: Record<string,string> = {symbol:'бумага',auto:'подбор',fast:'быстрая SMA',
+                        slow:'медленная SMA',fee:'комиссия',spread:'спред',slip:'проскальзывание',
+                        rules:'правила и исполнение',visual:'вложенные условия'}
+                      const diff=(Object.keys(names) as (keyof Settings)[]).filter(k=>
+                        JSON.stringify(o[k])!==JSON.stringify(h.options[k])).map(k=>names[k])
+                      return <article key={i}>
+                        <b>{h.title}</b>
+                        <p>До {date(h.last)}, доходность {pct(h.net)}, просадка {pct(h.loss)}.</p>
+                        <p>{diff.length ? 'Отличаются '+diff.join(', ') : 'Настройки совпадают'}</p>
+                        <button onClick={()=>{edit(h.options); set(undefined); fail(''); go(2)}}>Восстановить настройки</button>
+                      </article>
+                    })}
+                    <button onClick={()=>versions([])}>Очистить версии</button>
+                  </details>}
                   <h2>Настройки стратегии</h2>
                   <p>
                     Файл содержит тикер, параметры правила и издержки. Цены и ключи в него не входят. При

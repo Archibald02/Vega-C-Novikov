@@ -6,6 +6,7 @@ const row = z.tuple([integer(1,13), integer(0,13), integer(0,3), z.number().min(
 export const visualSchema = z.object({
   controls: z.tuple([integer(1,50), integer(1,50), integer(0,500), integer(2,500),
     integer(1,100), integer(1,100), integer(1,100)]),
+  friction: z.tuple([integer(0,100),integer(0,500),integer(0,100)]).optional(),
   groups: z.array(z.array(row).length(4)).length(2),
 })
 export type Visual = z.infer<typeof visualSchema>
@@ -33,6 +34,20 @@ export function issue(v: Visual) {
     if (depth) return 'Закройте все скобки.'
   }
   return ''
+}
+function explain(rows: Visual['groups'][number]) {
+  const active = rows.filter(r=>r[4])
+  const text = rows.map(([left,right,op,value,on,join,open,close],i)=>
+    (i ? (join ? ' ИЛИ ' : ' И ') : '') + '('.repeat(Math.max(0,Math.min(3,open))) +
+    (on ? names[left]+' '+ops[op]+' '+(right ? names[right] : value) : 'пропуск') +
+    ')'.repeat(Math.max(0,Math.min(3,close)))).join('')
+  const impossible = active.some(([left,right])=>left===right)
+  const conflict = rows.slice(1).every(r=>!r[5]) && active.some(([left,right,op,n])=>
+    active.some(([x,y,z,m])=>left===x && y===right && !(op%2) && !!(z%2) && (right!==0 || n>=m)))
+  return <p>{text}
+    {impossible && <strong> Сравнение индикатора с самим собой всегда ложно.</strong>}
+    {conflict && <strong> Противоречие. Верхняя граница не выше нижней, все условия одновременно невыполнимы.</strong>}
+  </p>
 }
 export function Editor({v, edit}: {v: Visual; edit: (v:Visual)=>void}) {
   return <>
@@ -63,6 +78,7 @@ export function Editor({v, edit}: {v: Visual; edit: (v:Visual)=>void}) {
           {select(7,'Закрыть',['—',')','))',')))'])}
         </div>
       })}
+      {explain(rows)}
     </fieldset>)}
     <div className="fields">
       {['Подтверждение входа, свечей','Подтверждение выхода, свечей','Пауза после выхода, свечей',
@@ -74,6 +90,21 @@ export function Editor({v, edit}: {v: Visual; edit: (v:Visual)=>void}) {
               edit(copy)
             }}/></label>)}
     </div>
+    <details>
+      <summary>Переменные издержки</summary>
+      <p>К полному спреду добавляется доля диапазона прошлой свечи относительно закрытия.
+        Надбавка за объём растёт до максимума, когда целевая стоимость позиции достигает
+        оборота прошлой свечи. При нулевом объёме берётся максимум.
+        Скидка начинает действовать со следующей свечи после оборота в один стартовый капитал.</p>
+      <div className="fields">{['Доля диапазона, %','Предел надбавки, б.п.','Скидка комиссии, %'].map((text,i)=>
+        <label key={i}>{text}<input type="number" min={0} max={i===1 ? 500 : 100}
+          value={v.friction?.[i] ?? 0} onChange={e=>{
+            const copy=structuredClone(v)
+            copy.friction ??= [0,0,0]
+            copy.friction[i]=+e.target.value
+            edit(copy)
+          }}/></label>)}</div>
+    </details>
     {issue(v) && <p role="alert">{issue(v)}</p>}
   </>
 }

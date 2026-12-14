@@ -49,6 +49,8 @@ test('Holdout cannot change fitted windows or training diagnostics', async () =>
     'folds',
     'purged',
     'combinations',
+    'resampling',
+    'scenarios',
     'selection',
   ])
     assert.deepEqual(next[k], r[k])
@@ -339,4 +341,43 @@ test('Isolated validation ignores all six guard intervals, including indicator w
   const curve=base.test.equity
   const dd=curve.slice(1).map((v,i)=>1-v/Math.max(...curve.slice(0,i+2)))
   assert.ok(Math.abs(Math.sqrt(dd.reduce((s,v)=>s+v*v,0)/dd.length)-base.relative[4]) < 1e-12)
+})
+
+test('Trade trace, training exclusions and tail estimate agree with direct calculations', async () => {
+  const r=await calculate(binary,demo,options,new AbortController().signal)
+  const first=r.features.findIndex(f=>f[0]===r.test.events[0][0])-r.start
+  assert.equal(r.trace[first-1][0],'entry pending')
+  assert.equal(r.trace[first][2],772)
+  assert.equal(r.scenarios[4],3)
+  assert.equal(r.scenarios[0],r.training)
+  const losses=demo.slice(1).map((b,i)=>Math.log(demo[i][5]/b[5])).sort((a,b)=>b-a)
+  const k=23,xi=losses.slice(0,k).map(x=>Math.log(x/losses[k])).reduce((a,b)=>a+b)/k
+  assert.ok(Math.abs(r.scaling[1]-xi)<1e-10)
+  assert.ok(Math.abs(r.scaling[2]-losses[k]*Math.pow(k/4.79,xi))<1e-10)
+})
+test('Rank statistics with ties and singular partial correlation', async () => {
+  const a=await runBasket({demo:false,mode:0},()=>demo)
+  assert.equal(a.dependence[0],1)
+  assert.equal(a.dependence[1],1)
+  assert.equal(a.dependence[2],null)
+  assert.equal(a.dependence.length,a.train-20+3)
+  assert.ok(a.dependence.slice(3).every(x=>Math.abs(x-1)<1e-10))
+})
+
+test('Spread and volume impact use the preceding candle, discount starts after turnover threshold',async()=>{
+  const run=(o,bars=demo)=>calculate(binary,bars,o,new AbortController().signal)
+  const costs=structuredClone(custom)
+  costs.visual.friction=[10,100,50]
+  const r=await run(costs)
+  const [time,,price]=r.test.events[0]
+  const j=demo.findIndex(b=>b[0]===time)
+  const [,, ,h,l,c,v]=demo[j-1]
+  const bps=3+Math.min(500,500*(h-l)/c)+100*Math.min(1,100000/(c*v))
+  assert.ok(Math.abs(price-Math.ceil(demo[j][2]*(1+bps/10000)*100-1e-10)/100)<1e-9)
+  const altered=structuredClone(demo)
+  altered[j][6]=1
+  assert.deepEqual((await run(costs,altered)).test.events[0],r.test.events[0])
+  const discount=structuredClone(custom)
+  discount.visual.friction=[0,0,100]
+  assert.ok((await run(discount)).test.fees<(await run(custom)).test.fees)
 })

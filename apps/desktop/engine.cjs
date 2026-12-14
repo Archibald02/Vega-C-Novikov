@@ -123,13 +123,13 @@ function calculate(binary, bars, o, signal) {
     args[0] = 'v2'
     args.push(o.rules.join(' '))
     if (o.visual) {
-      const {controls, groups} = o.visual
+      const {controls, groups, friction = [0,0,0]} = o.visual
       const valid = (row,n) => Array.isArray(row) && row.length === n && row.every(Number.isFinite)
-      if (o.rules[0] !== -1 || o.rules[8] || o.rules[12] || !valid(controls,7) ||
+      if (o.rules[0] !== -1 || o.rules[8] || o.rules[12] || !valid(controls,7) || !valid(friction,3) ||
           !Array.isArray(groups) || groups.length !== 2 || groups.some(g =>
             !Array.isArray(g) || g.length !== 4 || g.some(row => !valid(row,8)))) throw Error('input')
       args[0] = 'v3'
-      args.push([...controls.map((v,i) => i < 4 ? v : v/100), ...groups.flat(2)].join(' '))
+      args.push([...controls.map((v,i) => i < 4 ? v : v/100), friction[0]/100,friction[1],friction[2]/100,...groups.flat(2)].join(' '))
     }
   }
   return execute(binary, args, input, signal)

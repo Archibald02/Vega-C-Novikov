@@ -147,6 +147,8 @@ struct SimConfig {
     std::int64_t lot = 1;
     int max_entries_per_day = 10, annual_periods = 0;
     bool pessimistic = true, liquidate_end = true;
+    // Optional scenario. Changes apply from the next bar and use prior observations only.
+    double range_spread = 0, volume_impact_bps = 0, fee_discount = 0;
 };
 struct JournalEntry {
     std::int64_t time = 0, quantity = 0;
@@ -227,6 +229,7 @@ class PaperEngine {
     void mark(const Bar &bar);
     void trace_fill(std::int64_t requested, std::int64_t quantity, double trigger, double price, double fee,
                     const std::string &reason);
+    double current_fee_ = 0, adverse_bps_ = 0;
     SimConfig config_;
     CandleFeatures features_;
     Features current_{}, previous_{};

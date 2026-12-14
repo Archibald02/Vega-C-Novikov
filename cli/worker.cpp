@@ -67,6 +67,7 @@ void model(const quant::SimResult &r) {
 } // namespace
 
 #include "timeseries.hpp"
+#include "diagnostics.hpp"
 #include "basket.hpp"
 #include "study_extra.hpp"
 // One bounded stdin experiment per process. Closing the process cancels all work.
@@ -102,6 +103,7 @@ int main(int argc, char **argv) {
             result.baseline = quant::buy_hold(x.bars, x.config, start);
         }
         const auto &rule = result.frozen.strategy;
+        const auto traced = quant::backtest(x.bars, result.frozen, start, true);
         const auto features = quant::candle_features(x.bars, rule.fast, rule.slow, rule.indicator_window);
         std::vector<double> prices;
         for (const auto &bar : x.bars)
@@ -132,7 +134,18 @@ int main(int argc, char **argv) {
         std::cout << R"(,"relative":)";
         array(std::vector<double>{relative.alpha, relative.beta, relative.treynor, relative.omega,
                                   relative.ulcer, relative.tracking_error, relative.information});
-        std::cout << R"(,"signals":[)";
+        std::cout << R"(,"scaling":)";
+        array(diagnostics::scaling(stats.log_returns));
+        std::cout << R"(,"trace":[)";
+        for (std::size_t i = 0; i < traced.trace.size(); ++i) {
+            const auto &t = traced.trace[i];
+            if (i)
+                std::cout << ',';
+            std::cout << '[' << std::quoted(t.gate) << ',' << t.units_before << ',' << t.units_after << ','
+                      << t.entry_streak << ',' << t.exit_streak << ',' << t.cooldown_remaining << ','
+                      << t.entry_wait << ',' << t.exit_wait << ',' << t.held_bars << ']';
+        }
+        std::cout << R"(],"signals":[)";
         for (auto i = start; i < features.size(); ++i) {
             if (i != start)
                 std::cout << ',';
@@ -164,6 +177,21 @@ int main(int argc, char **argv) {
         std::cout << R"(,"pacf":)";
         array(quant::pacf(stats.log_returns, 10));
         std::cout << R"(,"training":)" << simulation.metrics.total_return;
+        std::cout << R"(,"resampling":)";
+        array(diagnostics::resample(training, result.frozen, simulation));
+        std::cout << R"(,"scenarios":)";
+        try {
+            const auto trials = quant::study::trials({training}, result.frozen, 2, .03, 3);
+            std::vector<double> metrics;
+            for (const auto &item : trials.comparison)
+                metrics.push_back(item.metrics.total_return);
+            metrics.push_back(double(trials.excluded));
+            metrics.push_back(trials.first_loss_fee);
+            metrics.insert(metrics.end(), trials.regimes.begin(), trials.regimes.end());
+            array(metrics);
+        } catch (const std::invalid_argument &) {
+            std::cout << "[]";
+        }
         std::cout << R"(,"grid":[)";
         bool comma = false;
         for (const auto &trial : sensitivity.stability) {

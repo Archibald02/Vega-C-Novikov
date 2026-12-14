@@ -3,6 +3,8 @@ import { z } from 'zod'
 const nums = z.array(z.number())
 const schema = z.object({
   dcc: nums,
+  passive: nums.length(3),
+  dependence: z.array(z.number().nullable()).min(3).max(500),
   arimax: nums,
   sarimax: nums,
   system: z
@@ -52,6 +54,7 @@ const initial = {
   demo: true,
   symbols: ['SBER', 'GAZP', 'LKOH'],
   mode: 0,
+  fx: 0,
   cap: 80,
   groupCap: 0,
   sectors: [[1,0,0,1],[2,0,0,1],[3,0,0,1]],
@@ -75,6 +78,7 @@ const f = (v: number) => v.toLocaleString('ru-RU', { maximumFractionDigits: 2 })
 const pct = (v: number | null) => (v === null ? '—' : f(v * 100) + ' %')
 const when = (v: number) => new Date(v).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })
 const rules: [keyof Omit<typeof initial, 'demo' | 'symbols' | 'sectors'>, string, number, number][] = [
+  ['fx','Изменение курса, ₽ за единицу валюты, %',-90,200],
   ['cap','Максимум на бумагу, %',1,80],
   ['groupCap','Максимум на отрасль, %, 0 отключает',0,100],
   ['rebalance', 'Ребалансировка, свечей', 0, 500],
@@ -119,6 +123,10 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
   async function start(options = o, replay = false) {
     play(false)
     seek(null)
+    if (!Number.isFinite(options.fx) || options.fx < -90 || options.fx > 200) {
+      say('Задайте изменение курса от −90 до 200%.')
+      return
+    }
     const token = ++id.current
     working(true)
     say('')
@@ -401,6 +409,14 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
                 ))}
               </tbody>
             </table>
+            <details>
+              <summary>Валютный сценарий и эффект ребалансировки</summary>
+              <p>В выбранной валюте доходность {pct((1+r.net)/(1+o.fx/100)-1)} при изменении
+                рублёвой цены валюты на {o.fx}%. Сценарий пересчитывает весь капитал по конечному курсу.</p>
+              <p>С теми же начальными весами и защитой, без плановой ребалансировки,
+                доходность {pct(r.passive[0])}, комиссии {f(r.passive[1])} ₽ и оборот {pct(r.passive[2])}.
+                Изменение комиссий {f(r.fees-r.passive[1])} ₽.</p>
+            </details>
             <p>Целевой резерв {pct(1-r.positions.reduce((sum,p)=>sum+p.weight,0))}.</p>
             {r.positions.map((p,j)=>o.sectors[j][1] > 0 && <p key={p.symbol}>
               {p.symbol}, день {o.sectors[j][1]}, начислено {f(p.dividends)} ₽,
@@ -414,6 +430,15 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
             </p>
             <details>
               <summary>Корреляции на периоде подбора</summary>
+              <p>Для {r.positions[0].symbol} и {r.positions[1].symbol} коэффициент Спирмена
+                {' '}{r.dependence[0] == null ? '—' : f(r.dependence[0])}, Кендалла τ-b
+                {' '}{r.dependence[1] == null ? '—' : f(r.dependence[1])}.
+                Частичная корреляция с контролем {r.positions[2].symbol}
+                {' '}{r.dependence[2] == null ? '—' : f(r.dependence[2])}.</p>
+              <h3>Скользящая корреляция, 20 доходностей</h3>
+              {r.dependence.slice(3).every(x=>x!==null) && r.dependence.length>4 ?
+                <Curve label="Корреляция двух первых бумаг" values={r.dependence.slice(3) as number[]} /> :
+                <p>В отдельных окнах нет вариации.</p>}
               <table>
                 <thead>
                   <tr>
@@ -536,11 +561,11 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
     </>
   )
 }
-function Curve({ values }: { values: number[] }) {
+function Curve({ values, label }: { values: number[]; label?: string }) {
   const lo = Math.min(...values),
     hi = Math.max(...values)
   return (
-    <svg viewBox="0 0 720 150" className="plot" role="img" aria-label="Капитал портфеля по общим свечам">
+    <svg viewBox="0 0 720 150" className="plot" role="img" aria-label={label || "Капитал портфеля по общим свечам"}>
       {[lo, hi].map((x, i) => (
         <text key={i} x="0" y={i ? 18 : 139}>
           {f(x)}

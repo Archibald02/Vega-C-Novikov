@@ -38,6 +38,9 @@ void validate_config(const SimConfig &c) {
           c.tick_size, c.partial_target_fraction, c.partial_exit_fraction})
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("Invalid simulation setting");
+    if (!(c.range_spread >= 0 && c.range_spread <= 1 && c.volume_impact_bps >= 0 &&
+          c.volume_impact_bps <= 500 && c.fee_discount >= 0 && c.fee_discount <= 1))
+        throw std::invalid_argument("Variable costs");
     if (c.initial_cash < 1 || c.initial_cash > 1e12 || c.commission_rate > .1 ||
         c.fixed_fee > c.initial_cash || c.spread_bps + c.slippage_bps > 2000 || c.allocation <= 0 ||
         c.allocation > 1 || c.stop_fraction >= 1 || c.target_fraction > 10 || c.risk_per_trade <= 0 ||
@@ -597,21 +600,21 @@ void PaperEngine::entry(const Bar &b) {
     if (units_ || halted_ || session_halted_ || cooldown_remaining_ > 0 ||
         entries_today_ >= config_.max_entries_per_day)
         return;
-    const double raw_price = b.open * (1 + (config_.spread_bps / 2 + config_.slippage_bps) / 10000);
+    const double raw_price = b.open * (1 + adverse_bps_ / 10000);
     const double price = config_.tick_size > 0
                              ? std::ceil(raw_price / config_.tick_size - 1e-10) * config_.tick_size
                              : raw_price;
     const double equity = cash_, budget = std::min(cash_, equity * config_.allocation);
     long double lots = std::floor(std::max(0.0, budget - config_.fixed_fee) /
-                                  (price * config_.lot * (1 + config_.commission_rate)));
+                                  (price * config_.lot * (1 + current_fee_)));
     if (config_.stop_fraction > 0) {
         const double raw_stop = price * (1 - config_.stop_fraction) *
-                                (1 - (config_.spread_bps / 2 + config_.slippage_bps) / 10000);
+                                (1 - adverse_bps_ / 10000);
         const double stop_fill =
             config_.tick_size > 0
                 ? std::max(0.0, std::floor(raw_stop / config_.tick_size + 1e-10) * config_.tick_size)
                 : raw_stop;
-        const double unit_risk = price - stop_fill + config_.commission_rate * (price + stop_fill);
+        const double unit_risk = price - stop_fill + current_fee_ * (price + stop_fill);
         const double risk_budget = std::max(0.0, equity * config_.risk_per_trade - 2 * config_.fixed_fee);
         lots = std::min(lots, std::floor(static_cast<long double>(risk_budget) / (unit_risk * config_.lot)));
     }
@@ -626,7 +629,7 @@ void PaperEngine::entry(const Bar &b) {
         trace_fill(requested, 0, b.open, b.open, 0, "entry rejected: cash/risk/previous-volume lot limit");
         return;
     }
-    const double notional = qty * price, fee = notional * config_.commission_rate + config_.fixed_fee;
+    const double notional = qty * price, fee = notional * current_fee_ + config_.fixed_fee;
     if (notional + fee > cash_ + 1e-7) {
         log(b, 0, price, "entry rejected: cash including fees");
         trace_fill(requested, 0, b.open, price, 0, "entry rejected: cash including fees");
@@ -687,13 +690,13 @@ void PaperEngine::exit(const Bar &b, double raw, const std::string &reason, bool
         trace_fill(-units_, 0, raw, raw, 0, "exit pending: previous-volume cap");
         return;
     }
-    const double raw_price = raw * (1 - (config_.spread_bps / 2 + config_.slippage_bps) / 10000);
+    const double raw_price = raw * (1 - adverse_bps_ / 10000);
     const double price =
         config_.tick_size > 0
             ? std::max(0.0, std::floor(raw_price / config_.tick_size + 1e-10) * config_.tick_size)
             : raw_price;
     const auto requested = -requested_units;
-    const double notional = qty * price, fee = notional * config_.commission_rate + config_.fixed_fee;
+    const double notional = qty * price, fee = notional * current_fee_ + config_.fixed_fee;
     const double allocated = cost_basis_ * static_cast<double>(qty) / units_;
     const double pnl = notional - fee - allocated;
     trade_profit_ += pnl;
@@ -798,6 +801,15 @@ void PaperEngine::advance(const Bar &b, const Features *cached) {
         entries_today_ = 0;
         session_halted_ = false;
         session_equity_ = result_.equity.back();
+    }
+    current_fee_ = config_.commission_rate * (traded_ >= config_.initial_cash ? 1 - config_.fee_discount : 1);
+    adverse_bps_ = config_.spread_bps / 2 + config_.slippage_bps;
+    if (last_.close > 0) {
+        // Half of a range-based spread plus impact at the target notional, both bounded.
+        adverse_bps_ += std::min(500., 5000 * config_.range_spread * (last_.high - last_.low) / last_.close);
+        const double demand = result_.equity.back() * config_.allocation;
+        const double supply = last_.volume * last_.close;
+        adverse_bps_ += config_.volume_impact_bps * (supply > 0 ? std::clamp(demand / supply, 0., 1.) : 1.);
     }
     const long double volume_cap = last_.volume * config_.participation / config_.lot;
     liquidity_cap_ = static_cast<std::int64_t>(std::min(1000000000.0L, std::floor(volume_cap))) * config_.lot;

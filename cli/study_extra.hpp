@@ -222,7 +222,8 @@ inline void visual(SimConfig &cfg, const std::string &line) {
         throw std::invalid_argument("Rule payload");
     std::istringstream input(line);
     if (!(input >> cfg.entry_confirmation >> cfg.exit_confirmation >> cfg.cooldown_bars
-          >> cfg.strategy.indicator_window >> cfg.allocation >> cfg.max_drawdown >> cfg.daily_loss) ||
+          >> cfg.strategy.indicator_window >> cfg.allocation >> cfg.max_drawdown >> cfg.daily_loss
+          >> cfg.range_spread >> cfg.volume_impact_bps >> cfg.fee_discount) ||
         cfg.strategy.indicator_window < 2 || cfg.strategy.indicator_window > 500)
         throw std::invalid_argument("Rule controls");
     for (auto *group : {&cfg.strategy.entry, &cfg.strategy.exit}) {

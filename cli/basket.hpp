@@ -195,6 +195,9 @@ inline void run(bool scenario) {
         assets[j].weight = w[j];
     const auto r = portfolio_backtest(assets, cfg);
     const auto base = portfolio_baseline(assets, cfg);
+    auto fixed = cfg;
+    fixed.rebalance_every = 0;
+    const auto passive = portfolio_backtest(assets, fixed);
     const auto rho = aligned_correlation(prefix);
     const double v = variance(c, w);
     std::cout << std::setprecision(17) << R"({"version":1,"train":)" << split << R"(,"days":)"
@@ -229,7 +232,11 @@ inline void run(bool scenario) {
         array(std::vector<double>{point.mean, point.sigma});
         comma = true;
     }
-    std::cout << R"(],"system":)";
+    std::cout << R"(],"passive":)";
+    array(std::vector<double>{passive.total_return, passive.fees, passive.turnover});
+    std::cout << R"(,"dependence":)";
+    array(diagnostics::dependence(returns));
+    std::cout << R"(,"system":)";
     try {
         econ::Rows logs;
         for (std::size_t i = 0; i < split; ++i)
