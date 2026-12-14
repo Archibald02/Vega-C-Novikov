@@ -1,0 +1,123 @@
+#include "experiment.hpp"
+#include <cmath>
+#include <charconv>
+
+namespace {
+int period(const std::string &s) {
+    int v = 0;
+    const auto end = s.data() + s.size();
+    const auto r = std::from_chars(s.data(), end, v);
+    if (r.ec != std::errc{} || r.ptr != end || v < 2 || v > 100)
+        throw std::invalid_argument("period");
+    return v;
+}
+void number(double v) {
+    if (std::isfinite(v))
+        std::cout << v;
+    else
+        std::cout << "null";
+}
+template<class T> void array(const std::vector<T> &values) {
+    std::cout << '[';
+    bool comma = false;
+    for (const auto value : values) {
+        if (comma)
+            std::cout << ',';
+        number(value);
+        comma = true;
+    }
+    std::cout << ']';
+}
+void model(const quant::SimResult &r) {
+    std::cout << R"({"net":)" << r.metrics.total_return
+              << R"(,"loss":)" << r.metrics.max_drawdown
+              << R"(,"fees":)" << r.metrics.fees << R"(,"turnover":)" << r.metrics.turnover
+              << R"(,"equity":)";
+    array(r.equity);
+    std::cout << R"(,"drawdowns":)";
+    array(r.drawdowns);
+    std::cout << R"(,"events":[)";
+    bool comma = false;
+    for (const auto &entry : r.journal) {
+        if (!entry.quantity)
+            continue;
+        if (comma)
+            std::cout << ',';
+        std::cout << '[' << entry.time << ',' << entry.quantity << ',' << entry.price << ',' << entry.cash << ']';
+        comma = true;
+    }
+    std::cout << "]}";
+}
+} // namespace
+
+// One bounded stdin experiment per process. Closing the process cancels all work.
+int main(int argc, char **argv) {
+    try {
+        if ((argc != 2 && argc != 4) || std::string(argv[1]) != "v1")
+            throw std::invalid_argument("version");
+        auto x = qpl::read_experiment(std::cin);
+        quant::validate_bars(x.bars);
+        if (x.split < 60 || x.gap > 100 || x.split + x.gap + 10 > x.bars.size())
+            throw std::invalid_argument("split");
+        const auto start = x.split + x.gap;
+        quant::HoldoutResult result;
+        if (argc == 2) {
+            result = quant::final_holdout(x.bars, x.config, x.split, x.gap);
+        } else {
+            x.config.strategy.fast = period(argv[2]);
+            x.config.strategy.slow = period(argv[3]);
+            if (x.config.strategy.fast >= x.config.strategy.slow || x.config.strategy.slow > int(x.split))
+                throw std::invalid_argument("windows");
+            result.frozen = x.config;
+            result.test = quant::backtest(x.bars, x.config, start);
+            result.baseline = quant::buy_hold(x.bars, x.config, start);
+        }
+        const auto &rule = result.frozen.strategy;
+        const auto features = quant::candle_features(x.bars, rule.fast, rule.slow);
+        std::vector<double> prices;
+        for (const auto &bar : x.bars)
+            prices.push_back(bar.close);
+        const auto stats = quant::distribution(prices);
+        quant::Stationarity tests;
+        try {
+            tests = quant::stationarity(prices);
+        } catch (const std::invalid_argument &) {
+            // Degenerate series can still have a valid trading result.
+        }
+        std::cout << std::setprecision(17) << R"({"version":1,"fast":)" << rule.fast
+                  << R"(,"slow":)" << rule.slow << R"(,"start":)" << start
+                  << R"(,"test":)";
+        model(result.test);
+        std::cout << R"(,"base":)";
+        model(result.baseline);
+        std::cout << R"(,"dates":)";
+        array(result.test.times);
+        std::cout << R"(,"features":[)";
+        for (std::size_t i = 0; i < features.size(); ++i) {
+            if (i)
+                std::cout << ',';
+            std::cout << '[' << x.bars[i].time;
+            for (std::size_t j = 1; j < features[i].size(); ++j) {
+                std::cout << ',';
+                number(features[i][j]);
+            }
+            std::cout << ']';
+        }
+        std::cout << R"(],"stats":)";
+        array(std::vector<double>{stats.mean, stats.sd, stats.q05, stats.median, stats.q95,
+                                  tests.adf, tests.adf_critical5, tests.kpss});
+        std::cout << R"(,"bins":)";
+        array(stats.bin_counts);
+        std::cout << R"(,"centers":)";
+        array(stats.bin_centers);
+        std::cout << R"(,"acf":)";
+        array(quant::acf(stats.log_returns, 10));
+        std::cout << R"(,"pacf":)";
+        array(quant::pacf(stats.log_returns, 10));
+        std::cout << "}\n";
+        return 0;
+    } catch (const std::exception &) {
+        std::cerr << R"({"version":1,"error":"invalid_experiment"})" << '\n';
+        return 1;
+    }
+}

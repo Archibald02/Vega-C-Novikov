@@ -427,6 +427,9 @@ MainWindow::MainWindow(bool test_mode) : test_mode_(test_mode) {
     connect(&feed_, &MarketFeed::quote_received, this, &MainWindow::receive);
     connect(&feed_, &MarketFeed::status_changed, this,
             [this](const QString &s) { text_if_changed(connection_, s); });
+    connect(&feed_, &MarketFeed::waiting_for_data, this, [this] {
+        quotes_nav_->setText(QStringLiteral("Котировки • нет обновлений ▾"));
+    });
     connect(&feed_, &MarketFeed::diagnostic, this, [this](int kind, int count) {
         if (kind == 0)
             quality_invalid_ += count;
@@ -820,7 +823,7 @@ void MainWindow::save_settings() {
     }
 }
 void MainWindow::set_controls(bool connected) {
-    quotes_nav_->setText(connected ? QStringLiteral("Котировки • поток включён ▾")
+    quotes_nav_->setText(connected ? QStringLiteral("Котировки • ожидание ▾")
                                    : QStringLiteral("Котировки ▾"));
     provider_->setEnabled(!connected && !offline_mode());
     symbols_->setEnabled(!connected);
@@ -924,6 +927,7 @@ void MainWindow::receive(const Quote &q) {
             return;
         }
     }
+    quotes_nav_->setText(QStringLiteral("Котировки • получены цены ▾"));
     row.received = QDateTime::currentMSecsSinceEpoch();
     row.quote = q;
     row.dirty = true;

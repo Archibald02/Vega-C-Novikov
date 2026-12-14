@@ -544,3 +544,23 @@ TEST_CASE("Final strategy and buy-hold score the same falling suffix from fresh 
     CHECK(r.test.metrics.max_drawdown < r.baseline.metrics.max_drawdown);
     CHECK_THROWS(final_holdout(std::vector<Bar>(data.begin(), data.begin() + 100), c, 80, 15));
 }
+
+TEST_CASE("Correlation uses complete current and preceding UTC intervals") {
+    auto a = bars({10, 12, 11, 13, 12, 14});
+    for (auto &bar : a)
+        bar.end = bar.time + 3600000;
+    auto b = a;
+    for (auto &bar : b)
+        bar.end -= 1800000;
+    const auto none = aligned_correlation({a, b});
+    CHECK(none.common_bars == 0);
+    CHECK(none.common_returns == 0);
+    CHECK(std::isnan(none.matrix[0][1]));
+    b = a;
+    b[2].end -= 1800000;
+    const auto partial = aligned_correlation({a, b, a});
+    CHECK(partial.common_bars == 5);
+    CHECK(partial.common_returns == 3);
+    CHECK(partial.matrix[1][0] == doctest::Approx(1));
+    CHECK(partial.matrix[0][1] == partial.matrix[1][0]);
+}

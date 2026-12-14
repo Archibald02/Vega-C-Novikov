@@ -1,7 +1,7 @@
 #include "quant/research.hpp"
 #include <algorithm>
 #include <cmath>
-#include <map>
+#include <utility>
 #include <numeric>
 #include <stdexcept>
 namespace quant {
@@ -301,46 +301,58 @@ Correlation aligned_correlation(const std::vector<std::vector<Bar>> &series) {
         validate_bars(s);
     Correlation out;
     out.matrix.assign(series.size(), std::vector<double>(series.size(), unavailable()));
-    std::map<std::int64_t, int> common;
-    for (const auto &s : series)
-        for (const auto &b : s)
-            ++common[b.time];
-    for (const auto &pair : common)
-        if (pair.second == static_cast<int>(series.size()))
-            ++out.common_bars;
-    using Key = std::pair<std::int64_t, std::int64_t>;
-    std::vector<std::map<Key, double>> returns;
-    for (const auto &s : series) {
-        std::map<Key, double> r;
-        for (std::size_t i = 1; i < s.size(); ++i)
-            r[{s[i - 1].time, s[i].time}] = std::log(s[i].close) - std::log(s[i - 1].close);
-        returns.push_back(std::move(r));
+    // Each validated history is sorted and non-overlapping. Match both ends,
+    // and never synthesize a one-period return across a missing candle.
+    const auto count = series.size();
+    std::vector<std::size_t> cursor(count);
+    std::vector<std::vector<double>> aligned(count);
+    const auto &reference = series.front();
+    auto same_interval = [](const Bar &a, const Bar &b) {
+        return a.time == b.time && a.end == b.end;
+    };
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        bool common = true, consecutive = i > 0;
+        for (std::size_t k = 0; k < count; ++k) {
+            const auto &bars = series[k];
+            auto &pos = cursor[k];
+            while (pos < bars.size() && bars[pos].time < reference[i].time)
+                ++pos;
+            if (pos == bars.size() || !same_interval(bars[pos], reference[i])) {
+                common = false;
+                break;
+            }
+            consecutive = consecutive && pos > 0 && same_interval(bars[pos - 1], reference[i - 1]);
+        }
+        if (!common)
+            continue;
+        ++out.common_bars;
+        if (!consecutive)
+            continue;
+        for (std::size_t k = 0; k < count; ++k) {
+            const auto pos = cursor[k];
+            aligned[k].push_back(std::log(series[k][pos].close) - std::log(series[k][pos - 1].close));
+        }
     }
-    std::vector<std::vector<double>> aligned(series.size());
-    for (const auto &kv : returns.front()) {
-        bool exists = true;
-        for (const auto &r : returns)
-            if (!r.count(kv.first))
-                exists = false;
-        if (exists)
-            for (std::size_t k = 0; k < returns.size(); ++k)
-                aligned[k].push_back(returns[k].at(kv.first));
-    }
-    out.common_returns = aligned[0].size();
+    out.common_returns = aligned.front().size();
     if (out.common_returns < 3)
         return out;
-    for (std::size_t a = 0; a < series.size(); ++a)
-        for (std::size_t b = 0; b < series.size(); ++b) {
-            const double ma = average(aligned[a]), mb = average(aligned[b]);
-            long double cov = 0, va = 0, vb = 0;
-            for (std::size_t i = 0; i < out.common_returns; ++i) {
-                const long double x = aligned[a][i] - ma, y = aligned[b][i] - mb;
-                cov += x * y;
-                va += x * x;
-                vb += y * y;
-            }
-            if (va > 1e-24 && vb > 1e-24)
-                out.matrix[a][b] = std::clamp(static_cast<double>(cov / std::sqrt(va * vb)), -1.0, 1.0);
+    std::vector<long double> variance(count);
+    for (std::size_t k = 0; k < count; ++k) {
+        const double mean = average(aligned[k]);
+        for (auto &value : aligned[k]) {
+            value -= mean;
+            variance[k] += static_cast<long double>(value) * value;
+        }
+    }
+    for (std::size_t a = 0; a < count; ++a)
+        for (std::size_t b = a; b < count; ++b) {
+            if (variance[a] <= 1e-24 || variance[b] <= 1e-24)
+                continue;
+            long double cov = 0;
+            for (std::size_t i = 0; i < out.common_returns; ++i)
+                cov += static_cast<long double>(aligned[a][i]) * aligned[b][i];
+            out.matrix[a][b] = out.matrix[b][a] =
+                std::clamp(static_cast<double>(cov / std::sqrt(variance[a] * variance[b])), -1.0, 1.0);
         }
     return out;
 }

@@ -131,7 +131,10 @@ TEST_CASE("Portfolio feed second-symbol HTTP failure never commits partial data"
     live::PortfolioLiveFeed f(nullptr, s.url(), now);
     int published = 0, status = 0;
     f.on_frames = [&](const auto &) { ++published; };
-    f.on_status = [&](const auto &) { ++status; };
+    f.on_status = [&](const QString &message) {
+        CHECK(message.contains("HTTP 503"));
+        ++status;
+    };
     f.start(seed(), 60);
     REQUIRE(wait_for([&] { return status; }));
     CHECK(published == 0);

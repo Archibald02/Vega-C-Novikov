@@ -174,6 +174,7 @@ void MarketFeed::poll_moex() {
         if (!active_ || generation != generation_) return;
         pending_.clear();
         if (!result.ok()) {
+            emit waiting_for_data();
             emit diagnostic(1);
             const int delay = std::max(result.retry_after_seconds, std::min(60, 5 * (1 << std::min(moex_failures_, 3))));
             moex_failures_ = std::min(moex_failures_ + 1, 4);
@@ -184,6 +185,7 @@ void MarketFeed::poll_moex() {
         const int rows=result.document.object().value("marketdata").toObject().value("data").toArray().size();if(rows>quotes.size())emit diagnostic(0,rows-quotes.size());
         for (const auto& q : quotes) if (config_.symbols.contains(q.symbol)) { received.insert(q.symbol); emit quote_received(q); }
         if (received.isEmpty()) {
+            emit waiting_for_data();
             moex_failures_ = std::min(moex_failures_ + 1, 4);
             moex_resume_ms_ = QDateTime::currentMSecsSinceEpoch() + std::min(60, 5 * (1 << moex_failures_)) * 1000;
         } else moex_failures_ = 0;

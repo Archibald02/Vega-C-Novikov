@@ -471,7 +471,7 @@ ResearchPanel::ResearchPanel(QWidget *parent, const QUrl &history_base)
             }
             return;
         }
-        const auto result = worker_->result();
+        auto result = worker_->result();
         if (!result.error.isEmpty()) {
             show_result_when_ready_ = false;
             status_->setText(result.error);
@@ -482,8 +482,8 @@ ResearchPanel::ResearchPanel(QWidget *parent, const QUrl &history_base)
             }
             return;
         }
-        last_result_ = result;
-        if (result.has_holdout && !holdout_key_.isEmpty()) {
+        last_result_ = std::move(result);
+        if (last_result_.has_holdout && !holdout_key_.isEmpty()) {
             const bool seen = holdout_used_.count(holdout_key_) && holdout_used_.at(holdout_key_);
             holdout_used_[holdout_key_] = true;
             holdout_status_->setText(seen
@@ -491,8 +491,8 @@ ResearchPanel::ResearchPanel(QWidget *parent, const QUrl &history_base)
                 : QStringLiteral("Первый успешный просмотр финального участка; подбор только на первых 80%."));
             holdout_key_.clear();
         }
-        present(result);
-        record_run(result);
+        present(last_result_);
+        record_run(last_result_);
         result_current_ = true;
         if (show_result_when_ready_) {
             show_result_when_ready_ = false;
@@ -1565,7 +1565,7 @@ bool ResearchPanel::calculate() {
         }
     calculate_->setEnabled(false);
     status_->setText(QStringLiteral("Считаем в фоне. Окно остаётся доступным; можно отменить расчёт."));
-    worker_->setFuture(QtConcurrent::run([bars, series, config, window, lags, adf, kpss, train,
+    worker_->setFuture(QtConcurrent::run([bars = std::move(bars), series = std::move(series), config, window, lags, adf, kpss, train,
                                           test, cancelled, parameters, hash, source, holdout, split, embargo,
                                           bootstrap_enabled, bootstrap_config, manual_attempts] {
         LabResult r;

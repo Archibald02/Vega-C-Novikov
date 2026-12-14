@@ -9,7 +9,7 @@ PortfolioLiveFeed::PortfolioLiveFeed(QObject *parent, QUrl base, std::function<q
     : QObject(parent), loader_(nullptr, base), clock_(std::move(clock)) {
     timer_.setSingleShot(true);
     connect(&timer_, &QTimer::timeout, this, [this] { refresh(); });
-    connect(&loader_, &MarketHistory::failed, this, [this](const QString &) { failure(false); });
+    connect(&loader_, &MarketHistory::failed, this, [this](const QString &detail) { failure(false, detail); });
     connect(&loader_, &MarketHistory::truncated, this, [this](const QString &) { failure(true); });
     connect(&loader_, &MarketHistory::quality_report, this, [this](const QString &, int, int rejected) {
         if (rejected)
@@ -121,7 +121,7 @@ void PortfolioLiveFeed::next() {
                        QDateTime::fromMSecsSinceEpoch(begin_, moscow).date(),
                        QDateTime::fromMSecsSinceEpoch(clock_(), moscow).date(), interval_, true);
 }
-void PortfolioLiveFeed::failure(bool fatal) {
+void PortfolioLiveFeed::failure(bool fatal, const QString &detail) {
     if (!active_ || paused_)
         return;
     ++generation_;
@@ -137,7 +137,7 @@ void PortfolioLiveFeed::failure(bool fatal) {
                                     "Проверьте источник и запустите новый сеанс после завершения текущего."));
     } else {
         if (on_status)
-            on_status(QStringLiteral("MOEX временно недоступен. Цикл не применён; счёт не изменён. Повтор не "
+            on_status(detail + QStringLiteral(" MOEX временно недоступен. Цикл не применён; счёт не изменён. Повтор не "
                                      "ранее чем через 60 с."));
         schedule();
     }

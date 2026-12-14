@@ -26,7 +26,7 @@ class PortfolioLiveFeed : public QObject {
 
   private:
     void next();
-    void failure(bool fatal);
+    void failure(bool fatal, const QString &detail = {});
     void schedule();
     MarketHistory loader_;
     QTimer timer_;
