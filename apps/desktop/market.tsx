@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 
-const response = z.object({
+export const response = z.object({
   quotes: z
     .array(
       z.object({
@@ -16,11 +16,38 @@ const response = z.object({
     .max(20),
   missing: z.array(z.string()).max(20),
 })
+const catalog = z.array(z.object({
+  symbol: z.string().regex(/^[A-Z0-9]{1,12}$/),
+  name: z.string().max(120),
+  lot: z.number().int().positive(),
+})).max(1500)
 const price = (n: number | null) =>
   n === null ? '—' : n.toLocaleString('ru-RU', { maximumFractionDigits: 4 })
 type Snapshot = z.infer<typeof response>
 export function Market({ pick, errors }: { pick: (s: string) => void; errors: Record<string, string> }) {
   const [list, edit] = useState('SBER, GAZP, LKOH, YDEX')
+  const [items, fill] = useState<z.infer<typeof catalog>>([])
+  const [loading, load] = useState(false)
+  const [query, search] = useState('')
+  const selected = new Set(list.toUpperCase().split(/[\s,]+/).filter(Boolean))
+  const visible = items.filter(x => (x.symbol + ' ' + x.name).toLowerCase().includes(query.trim().toLowerCase()))
+  useEffect(() => () => window.quant.stopQuotes(), [])
+  async function fetchCatalog() {
+    load(true)
+    say('Получаем список акций…')
+    try {
+      const raw = await window.quant.catalog()
+      const error = z.object({ error: z.string() }).safeParse(raw)
+      if (error.success) return say(errors[error.data.error] || errors.network)
+      const rows = catalog.parse(raw)
+      fill(rows)
+      say('Доступно акций TQBR ' + rows.length)
+    } catch {
+      say(errors.format)
+    } finally {
+      load(false)
+    }
+  }
   const [running, start] = useState(false),
     [loop, poll] = useState(false)
   const [snapshot, set] = useState<Snapshot>(),
@@ -78,6 +105,27 @@ export function Market({ pick, errors }: { pick: (s: string) => void; errors: Re
         До 20 акций. Время снимка ISS указано по Москве. Нажмите на тикер, чтобы выбрать его для
         исследования. При уходе с этой страницы опрос остановится.
       </p>
+      <button disabled={running || loading} onClick={fetchCatalog}>
+        {items.length ? 'Обновить каталог' : 'Каталог акций'}
+      </button>
+      {items.length > 0 && <section>
+        <label>Найти по названию или тикеру
+          <input value={query} maxLength={120} onChange={e => search(e.target.value)} />
+        </label>
+        <small>Найдено {visible.length}, выбрано {selected.size} из 20</small>
+        <div className="catalog">
+          {visible.map(x => <label key={x.symbol}>
+            <input type="checkbox" checked={selected.has(x.symbol)}
+              disabled={running || loading || (!selected.has(x.symbol) && selected.size >= 20)}
+              onChange={() => {
+                if (selected.has(x.symbol)) selected.delete(x.symbol)
+                else selected.add(x.symbol)
+                edit([...selected].join(', '))
+                set(undefined)
+              }} /> <strong>{x.symbol}</strong> {x.name}, лот {x.lot} шт.
+          </label>)}
+        </div>
+      </section>}
       <label>
         Тикеры
         <input
@@ -102,6 +150,7 @@ export function Market({ pick, errors }: { pick: (s: string) => void; errors: Re
         Обновлять каждые 30 секунд
       </label>
       <button
+        disabled={loading}
         className="primary"
         onClick={() => {
           if (running) say('Опрос остановлен.')

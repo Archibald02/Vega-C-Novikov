@@ -1,3 +1,4 @@
+import { Paper } from './paper'
 import { Portfolio } from './portfolio'
 import { Rules, Forecast, Candles, forecastSchema, riskSettings } from './research'
 import { templateNames } from './templates'
@@ -65,6 +66,7 @@ type Settings = typeof defaults & { local?: number[][] }
 declare global {
   interface Window {
     quant: {
+      catalog: () => Promise<unknown>
       quotes: (s: string[]) => Promise<unknown>
       stopQuotes: () => void
       basket: (s: unknown) => Promise<unknown>
@@ -107,6 +109,7 @@ const labels = [
   'Портфель',
   'Проект',
   'Обучение',
+  'Счёт',
 ]
 const icons = [
   'M3 10 12 3 21 10V21H15V14H9V21H3Z',
@@ -120,17 +123,21 @@ const icons = [
   'M3 6H21V21H3ZM8 6V3H16V6M3 12H21M12 10V15',
   'M3 4H10L13 7H21V21H3Z',
   'M12 6Q7 2 2 5V19Q7 16 12 20Q17 16 22 19V5Q17 2 12 6V20',
+  'M3 5H20V20H3ZM20 10H13V15H20',
 ]
 function Chart({
   a,
   b = [],
   times,
   loss = false,
+  cursor, select,
 }: {
   a: number[]
   b?: number[]
   times: number[]
   loss?: boolean
+  cursor?: number
+  select?: (index: number) => void
 }) {
   const [hover, setHover] = useState(-1)
   const all = [...a, ...b],
@@ -141,7 +148,7 @@ function Chart({
   const y = (v: number) => (loss ? 18 + (190 * (v - lo)) / range : 208 - (190 * (v - lo)) / range)
   const path = (values: number[]) => values.map((v, i) => x(i) + ',' + y(v)).join(' ')
   const display = (v: number) => (loss ? pct(v) : fmt(v, hi > 5000 ? 0 : 2))
-  const i = hover >= 0 && hover < a.length ? hover : a.length - 1
+  const i = cursor ?? (hover >= 0 && hover < a.length ? hover : a.length - 1)
   return (
     <>
       <svg
@@ -149,7 +156,13 @@ function Chart({
         viewBox="0 0 800 244"
         role="img"
         aria-label={loss ? 'Просадка' : 'Динамика в рублях'}
+        onClick={select ? (e) => {
+          const box = e.currentTarget.getBoundingClientRect()
+          const fraction = ((e.clientX - box.left) * 800 / box.width - 82) / 694
+          select(Math.round(Math.max(0,Math.min(1,fraction)) * (a.length - 1)))
+        } : undefined}
         onMouseMove={(e) => {
+          if (select) return
           const box = e.currentTarget.getBoundingClientRect()
           setHover(
             Math.max(
@@ -189,6 +202,58 @@ function Chart({
       </div>
     </>
   )
+}
+function Review({ r }: { r: Study }) {
+  const [position, move] = useState(0)
+  const [notes, update] = useState<Record<number, string>>({})
+  const bars = r.features.slice(r.start)
+  const times = bars.map(f => f[0]!)
+  const index = Math.min(position, bars.length - 1)
+  const current = times[index]
+  const [open, high, low, close] = r.ohlc[r.start + index]
+  const trades = r.test.events.map(([time, units, fill], j) => ({
+    time, units, fill, why: reason(r.test.reasons[j] || ''),
+  }))
+  const preceding = trades.filter(t => t.time < current).at(-1)
+  const following = trades.find(t => t.time > current)
+  const jump = (time: number) => {
+    const next = times.indexOf(time)
+    if (next >= 0) move(next)
+  }
+  const note = notes[index] ?? ''
+  return <article>
+    <h2>Разбор по дням</h2>
+    <p>Выберите день на любом графике или перейдите к сделке. Цена, капитал и просадка
+      показаны на закрытии выбранной свечи. Это разбор уже рассчитанной истории.</p>
+    <div className="choices">
+      <button disabled={!preceding} onClick={() => jump(preceding!.time)}>Предыдущая сделка</button>
+      <button disabled={!following} onClick={() => jump(following!.time)}>Следующая сделка</button>
+      <strong>{date(current)}, день {index + 1} из {times.length}</strong>
+    </div>
+    <input className="scrub" type="range" min="0" max={times.length-1} value={index}
+      aria-label="День проверки" onChange={e => move(Number(e.target.value))} />
+    <strong>Открытие {fmt(open)}, максимум {fmt(high)}, минимум {fmt(low)}, закрытие {fmt(close)} ₽</strong>
+    {trades.filter(t => t.time === current).map((t,j) =>
+      <p key={j}>{t.units > 0 ? 'Покупка' : 'Продажа'} {Math.abs(t.units)} шт. по {fmt(t.fill)} ₽, {t.why}</p>)}
+    {!trades.some(t => t.time === current) && <p>В этот день исполнений нет.</p>}
+    <h3>Цена закрытия, ₽</h3>
+    <Chart a={bars.map(f => f[1]!)} times={times} cursor={index} select={move} />
+    <h3>Капитал, ₽</h3>
+    <Chart a={r.test.equity.slice(1)} b={r.base.equity.slice(1)} times={times} cursor={index} select={move} />
+    <h3>Просадка</h3>
+    <Chart loss a={r.test.drawdowns.slice(1)} times={times} cursor={index} select={move} />
+    <label>Заметка на {date(current)}. До ухода из раздела, максимум 50 дат
+      <input value={note} maxLength={200} disabled={!note && Object.keys(notes).length >= 50}
+        onChange={e => {
+          const next = { ...notes }
+          if (e.target.value) next[index] = e.target.value
+          else delete next[index]
+          update(next)
+        }} />
+    </label>
+    {Object.entries(notes).map(([key, value]) =>
+      <p key={key} className="annotation"><button onClick={() => move(Number(key))}>{date(times[+key])}</button> {value}</p>)}
+  </article>
 }
 function Report({
   r,
@@ -416,6 +481,8 @@ function Report({
     )
   if (tab === 5)
     return (
+      <>
+      <Review r={r} />
       <article>
         <h2>Виртуальные исполнения</h2>
         <p>
@@ -461,6 +528,7 @@ function Report({
           </details>
         )}
       </article>
+      </>
     )
   if (tab === 4)
     return (
@@ -724,7 +792,7 @@ function App() {
         )
       )
         throw Error()
-      const key = options.symbol + '-' + r.dates.at(-1)
+      const key = (options.local ? chosen : options.symbol) + '-' + r.dates.at(-1)
       mark(opened.current.has(key))
       if (opened.current.size >= 256 && !opened.current.has(key))
         opened.current.delete(opened.current.values().next().value!)
@@ -736,6 +804,14 @@ function App() {
     } finally {
       if (id === revision.current) working(false)
     }
+  }
+  const [series, listSeries] = useState<Record<string,number[][]>>({})
+  const [chosen, selectSeries] = useState('')
+  function useSeries(name: string, data: number[][]) {
+    selectSeries(name)
+    edit({ ...defaults, symbol: 'LOCAL', local: data })
+    set(undefined)
+    fail('')
   }
   const [notice, notify] = useState('')
   function choose(id: number) {
@@ -764,9 +840,21 @@ function App() {
               : null
         const local = z.array(vector.length(8)).min(80).max(5000).parse(selected)
         if (local.some((b) => b[1] - b[0] !== 86400000)) throw Error()
-        edit({ ...defaults, symbol: 'LOCAL', local })
-        set(undefined)
-        fail('')
+        if (raw.format === 'QuantPriceLive' && (!/^[A-Z0-9._-]{1,32}$/i.test(raw.selected) ||
+            Object.keys(raw.series).length > 20)) throw Error()
+        const rows: Record<string,number[][]> = Object.create(null)
+        const name = raw.format === 'QuantPriceLive' ? raw.selected : 'Снимок'
+        rows[name] = local
+        if (raw.format === 'QuantPriceLive') {
+          for (const [symbol, values] of Object.entries(raw.series).slice(0, 20)) {
+            if (symbol === name || !/^[A-Z0-9]{1,12}$/.test(symbol)) continue
+            const parsed = z.array(vector.length(8)).min(80).max(5000).safeParse(values)
+            if (parsed.success && parsed.data.every(b => b[1] - b[0] === 86400000))
+              rows[symbol] = parsed.data
+          }
+        }
+        listSeries(rows)
+        useSeries(name, local)
         notify(
           'Импортированы только дневные свечи. Проверьте источник. Прежние правила, результаты и целостность снимка не подтверждены.',
         )
@@ -782,6 +870,7 @@ function App() {
         (window.quant.offline && x.symbol !== 'DEMO')
       )
         throw Error()
+      listSeries({})
       change(x)
       go(2)
     } catch {
@@ -837,7 +926,7 @@ function App() {
       <main>
         <div className="top">
           <span className="badge">
-            {tab === 8
+            {tab === 11 ? 'Счёт / Учебная модель' : tab === 8
               ? 'Портфель / Учебная модель'
               : o.local && tab !== 1
                 ? 'ЛОКАЛЬНЫЙ РЯД / источник не проверен'
@@ -865,6 +954,7 @@ function App() {
               {notice} <button onClick={() => notify('')}>Закрыть</button>
             </div>
           )}
+          <Paper visible={tab === 11 && !busy} errors={errors} />
           {busy ? (
             <article role="status">
               <h2>{demo || o.local ? 'Проверяем стратегию…' : 'Загружаем закрытые свечи и считаем…'}</h2>
@@ -922,6 +1012,18 @@ function App() {
                   </div>
                 </>
               )}
+              {(tab === 2 || tab === 9) && Object.keys(series).length > 0 && (
+                <article>
+                  <h2>Дневные ряды из файла Qt</h2>
+                  <p>При выборе ряда параметры стратегии сбросятся. Источник и подлинность данных не проверены.</p>
+                  <div className="choices">
+                    {Object.entries(series).map(([name, data]) =>
+                      <button key={name} disabled={!!o.local && chosen === name}
+                        onClick={() => { useSeries(name, data); go(2) }}>{name} ({data.length})</button>)}
+                    <button onClick={() => { listSeries({}); change(defaults) }}>Закрыть файл</button>
+                  </div>
+                </article>
+              )}
               {tab === 1 && !window.quant.offline && (
                 <Market
                   errors={errors}
@@ -976,7 +1078,7 @@ function App() {
               {tab === 2 && (
                 <article>
                   <h2>
-                    {o.symbol} /{' '}
+                    {o.local ? chosen : o.symbol} /{' '}
                     {o.auto || o.rules[0] === -1 ? 'Пересечение SMA' : templateNames[o.rules[0]]}
                   </h2>
                   <p>
@@ -1049,7 +1151,7 @@ function App() {
                     />
                   </label>
                   <p>
-                    Из Qt импортируется только выбранный дневной ряд. Для полного воспроизведения старого
+                    Из Qt можно выбрать дневной ряд для нового расчёта. Для полного воспроизведения старого
                     проекта используйте 7.x. Для экспорта открытой страницы нажмите «Сохранить PDF».
                   </p>
                 </article>
@@ -1080,7 +1182,7 @@ function App() {
                 (result ? (
                   <>
                     <div className="context">
-                      {o.symbol} / {title} / Проверка МСК, до правой границы /{' '}
+                      {o.local ? chosen : o.symbol} / {title} / Проверка МСК, до правой границы /{' '}
                       {date(result.features[result.start][0]!)} – {date(result.dates.at(-1)!)}{' '}
                       {seen && ' / Повторная проверка'}
                     </div>

@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, session, dialog } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { basket, quotes, demo, history, calculate, validate } = require('./engine.cjs')
+const { catalog, basket, quotes, demo, history, calculate, validate } = require('./engine.cjs')
 const index = pathToFileURL(path.join(__dirname, 'dist/index.html')).href
 const exe = 'quant_worker' + (process.platform === 'win32' ? '.exe' : '')
 const binary = app.isPackaged
@@ -31,24 +31,28 @@ function errorCode(err) {
 ipcMain.on('stop-quotes', (e) => {
   if (trusted(e)) quoteController?.abort()
 })
-ipcMain.handle('quotes', async (e, symbols) => {
+ipcMain.handle('quotes', (e, symbols) => requestMarket(e, signal => quotes(symbols, signal)))
+ipcMain.handle('catalog', e => requestMarket(e, catalog, true))
+let nextCatalog = 0
+async function requestMarket(e, fetchData, isCatalog = false) {
   if (!trusted(e) || offline) return { error: 'offline' }
   if (quoteController) return { error: 'busy' }
-  if (Date.now() < nextPoll) return { error: 'limit' }
+  if (Date.now() < (isCatalog ? nextCatalog : nextPoll)) return { error: 'limit' }
   const controller = (quoteController = new AbortController())
   const timer = setTimeout(() => controller.abort(), 12000)
   try {
-    const data = quotes(symbols, controller.signal)
-    nextPoll = Date.now() + 5000
+    const data = fetchData(controller.signal)
+    if (isCatalog) nextCatalog = Date.now() + 5000
+    else nextPoll = Date.now() + 5000
     return await data
   } catch (err) {
-    if (err.message === 'limit') nextPoll = Date.now() + 60000
+    if (err.message === 'limit') nextCatalog = nextPoll = Date.now() + 60000
     return { error: controller.signal.aborted ? 'timeout' : errorCode(err) }
   } finally {
     clearTimeout(timer)
     quoteController = null
   }
-})
+}
 function cancel() {
   quoteController?.abort()
   active?.abort()

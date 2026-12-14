@@ -175,3 +175,67 @@ test('Report excludes unmatched intervals before splitting and retains user orde
   )
   assert.equal(r.days + r.train, 479)
 })
+
+test('TQBR catalog accepts only active, unique, well formed equities', () => {
+  const { parseCatalog } = require('./engine.cjs')
+  const securities = {
+    columns: ['STATUS', 'SHORTNAME', 'LOTSIZE', 'SECID'],
+    data: [['A','Сбер',10,'SBER'], ['A','Сбер',10,'SBER'], ['N','Газпром',10,'GAZP'],
+      ['A','Bad',0,'B'], ['A','Bad',10,'../']],
+  }
+  assert.deepEqual(parseCatalog({securities}), [{symbol:'SBER',name:'Сбер',lot:10}])
+  assert.throws(() => parseCatalog({securities:{columns:[],data:[]}}))
+})
+
+const { account, mark, pause, tick } = require('./ledger.ts')
+function signal() {
+  let a = account()
+  for (let i = 1; i <= 20; i++) a = tick(a, i, 80+i)
+  return a
+}
+test('Paper account fills only on later marks, charges costs, rejects duplicates and stops before fills', () => {
+  const a = signal()
+  assert.equal(a.pending, 'buy')
+  assert.equal(a.units, 0)
+  assert.equal(tick(a, 20, 999), a)
+  assert.equal(tick(a, 19, 1), a)
+  const b = tick(a, 21, 110)
+  assert.equal(b.units, 227)
+  assert.ok(Math.abs(mark(b) - (100000 - 227*110*(1.0003*1.0005-1))) < 1e-8)
+  const c = tick(b, 22, 40)
+  assert.ok(c.stopped)
+  assert.equal(c.units, 227)
+  assert.equal(tick(c, 23, 120), c)
+  assert.equal(tick(pause(a, 'pause'), 21, 100).units, 0)
+  assert.equal(pause(b, 'pause').cash, b.cash)
+  assert.equal(pause(b, 'pause').units, b.units)
+})
+test('Paper sell, emergency halt and memory bounds', () => {
+  let a = tick(signal(), 21, 100)
+  for (let i = 22; i <= 40; i++) a = tick(a, i, 100 - (i-21)*0.2)
+  assert.equal(a.units, 0)
+  assert.ok(a.journal.some(e => e.message.includes('Продажа')))
+  for (let i = 41; i <= 10000; i++) a = tick(a, i, 95)
+  assert.equal(a.count, 10000)
+  assert.equal(a.prices.length, 20)
+  assert.equal(a.journal.length, 200)
+  const stopped = pause(a, 'stop', true)
+  assert.equal(tick(stopped,10001,99), stopped)
+})
+
+test('Checkpoints restore balances only, never orders, quotes or a halted algorithm', () => {
+  const { checkpoint, restore } = require('./ledger.ts')
+  const a = tick(signal(),21,110)
+  const file = checkpoint(a)
+  assert.deepEqual(Object.keys(file).sort(),
+    ['allocation','cash','count','fees','format','limit','peak','stopped','symbol','time','units'])
+  const b = restore(JSON.parse(JSON.stringify(file)))
+  assert.equal(b.cash, a.cash)
+  assert.equal(b.units, a.units)
+  assert.equal(b.peak, a.peak)
+  assert.deepEqual(b.prices, [])
+  assert.equal(restore(checkpoint(signal())).pending, null)
+  assert.ok(restore(checkpoint(pause(a, 'halt', true))).stopped)
+  for (const bad of [{units:-1},{cash:Infinity},{count:0},{time:1},{limit:0},{symbol:'../'}])
+    assert.throws(() => restore({...file,...bad}))
+})

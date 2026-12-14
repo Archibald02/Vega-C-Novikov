@@ -274,3 +274,22 @@ async function basket(binary, o, offline, signal, fetchBars = history) {
 }
 module.exports.basket = basket
 module.exports.syntheticSeries = syntheticSeries
+
+function parseCatalog(doc) {
+  const { columns, data } = doc.securities
+  if (!Array.isArray(columns) || !Array.isArray(data) || data.length > 1500) throw Error('format')
+  const [id, name, lot, status] = ['SECID', 'SHORTNAME', 'LOTSIZE', 'STATUS'].map(k => columns.indexOf(k))
+  if ([id, name, lot, status].includes(-1)) throw Error('format')
+  const items = new Map()
+  for (const row of data) {
+    if (!Array.isArray(row) || row[status] !== 'A' || !symbolsValid([row[id]]) ||
+        typeof row[name] !== 'string' || !row[name].trim() || row[name].length > 120 ||
+        !Number.isSafeInteger(row[lot]) || row[lot] < 1) continue
+    items.set(row[id], { symbol: row[id], name: row[name], lot: row[lot] })
+  }
+  return Array.from(items.values()).sort((a,b) => a.symbol.localeCompare(b.symbol))
+}
+module.exports.parseCatalog = parseCatalog
+module.exports.catalog = signal => request(
+  'https://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off&iss.only=securities&securities.columns=SECID,SHORTNAME,LOTSIZE,STATUS',
+  signal, parseCatalog)

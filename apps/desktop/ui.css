@@ -473,3 +473,16 @@ aside button {
   background: #72162b;
   color: white;
 }
+.halt { background: #ad2929; color: white; }
+.choices { flex-wrap: wrap; }
+.catalog {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.catalog label { margin: 0; padding: 8px 12px; cursor: pointer; }
+.catalog label:hover { background: var(--tint); }
+input.scrub[type='range'] { max-width: none; accent-color: var(--accent); }
+.annotation { overflow-wrap: anywhere; }

@@ -7,11 +7,14 @@ const { EventEmitter } = require('node:events')
 let calls = 0
 https.get = (url, options, callback) => {
   assert.equal(new URL(url).origin, 'https://iss.moex.com')
-  assert.equal(new URL(url).searchParams.get('securities'), 'SBER,GAZP,LKOH,YDEX')
+  const catalog = new URL(url).searchParams.get('iss.only') === 'securities'
+  if (!catalog) assert.equal(new URL(url).searchParams.get('securities'), 'GAZP,LKOH,YDEX,SBER')
   assert(options.ca.length > 1)
   assert.notEqual(options.rejectUnauthorized, false)
   calls++
-  const doc = {
+  const doc = catalog ? {
+    securities: { columns:['SECID','SHORTNAME','LOTSIZE','STATUS'], data:[['SBER','Сбербанк',10,'A']] }
+  } : {
     marketdata: {
       columns: ['SECID', 'LAST', 'BID', 'OFFER', 'LASTTOPREVPRICE', 'SYSTIME'],
       data: [['SBER', 276.97, null, null, -0.37, '2025-01-13 07:15:09']],
@@ -44,12 +47,18 @@ app.once('browser-window-created', (_, win) => {
       assert.equal(calls, 0)
       await click('Рынок')
       await wait('Запросить котировки')
+      await click('Каталог акций')
+      await wait('Сбербанк')
+      await run('document.querySelector(".catalog input").click()')
+      await wait('выбрано 3 из 20')
+      await run('document.querySelector(".catalog input").click()')
+      await wait('выбрано 4 из 20')
       await click('Запросить котировки')
       await wait('276,97')
       await wait('Нет подтверждённых цен')
       await click('SBER')
       await wait('SBER / Пересечение SMA')
-      assert.equal(calls, 1)
+      assert.equal(calls, 2)
       console.log('Market fixture smoke passed')
       app.exit(0)
     } catch (err) {
