@@ -244,6 +244,10 @@ inline void run() {
         for (std::size_t i = 1; i < schedule.frames.size(); ++i)
             returns_all[j].push_back(
                 std::log(schedule.frames[i][index(j)].close / schedule.frames[i - 1][index(j)].close));
+    std::cout << R"(,"dcc":)";
+    array(study::dynamic_correlation(
+        std::vector<double>(returns_all[0].begin(), returns_all[0].begin() + split - 1),
+        std::vector<double>(returns_all[1].begin(), returns_all[1].begin() + split - 1)));
     std::cout << R"(,"arimax":)";
     array(series_lab::forecast(returns_all, split - 1, false, true));
     std::cout << R"(,"sarimax":)";

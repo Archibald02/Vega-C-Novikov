@@ -134,3 +134,57 @@ inline V diagnostics(V r) {
             total > 0 ? high / total : quant::unavailable(), period};
 }
 } // namespace series_lab
+
+namespace series_lab {
+// A two-state Gaussian Markov filter with fixed transition probabilities.
+// Estimate variance on the training prefix, never smooth with future returns.
+inline V regimes(const V &r, std::size_t train) {
+    const double mu = std::accumulate(r.begin(), r.begin() + train, 0.) / train;
+    double s = 0;
+    for (std::size_t i = 0; i < train; ++i)
+        s += (r[i] - mu) * (r[i] - mu) / train;
+    if (s < 1e-18)
+        return {};
+    double high = .5;
+    V filtered;
+    for (double v : r) {
+        const double prior = .05 + .9 * high;
+        const double d = (v - mu) * (v - mu) / s;
+        const double log_ratio = .5 * std::log(.5 / 2.) + .5 * d * (2. - .5);
+        high = 1 / (1 + ((1 - prior) / prior) * std::exp(-log_ratio));
+        filtered.push_back(high);
+    }
+    return filtered;
+}
+// For each slope the pinball-optimal intercept is an empirical quantile.
+// Profile the convex loss in one dimension with a bounded ternary search.
+inline V conditional_quantile(const V &r, std::size_t train, double q) {
+    V residuals(train - 1);
+    auto fit = [&](double b) {
+        for (std::size_t i = 1; i < train; ++i)
+            residuals[i - 1] = r[i] - b * r[i - 1];
+        const auto k = std::size_t(std::ceil(q * residuals.size())) - 1;
+        std::nth_element(residuals.begin(), residuals.begin() + k, residuals.end());
+        const double a = residuals[k];
+        double loss = 0;
+        for (auto x : residuals)
+            loss += (x - a) * (x < a ? q - 1 : q);
+        return std::pair<double, double>(loss, a);
+    };
+    double lo = -10, hi = 10;
+    for (int i = 0; i < 60; i++) {
+        double u = (2 * lo + hi) / 3, v = (lo + 2 * hi) / 3;
+        if (fit(u).first < fit(v).first)
+            hi = v;
+        else
+            lo = u;
+    }
+    const double slope = (lo + hi) / 2, intercept = fit(slope).second;
+    double loss = 0;
+    for (std::size_t i = train; i < r.size(); ++i) {
+        const double e = r[i] - intercept - slope * r[i - 1];
+        loss += e * (e < 0 ? q - 1 : q);
+    }
+    return {intercept, slope, intercept + slope * r.back(), loss / (r.size() - train)};
+}
+} // namespace series_lab

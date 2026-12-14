@@ -77,6 +77,41 @@ inline S overfit(const std::vector<S> &matrix) {
     return {bad / 20.,
             den > 0 ? normal((sr - expected) * std::sqrt(x.size() - 1) / std::sqrt(den)) : unavailable()};
 }
+// Select a return stream on the complement of one or two held blocks.
+// Purge one-day labels and add a five-session buffer on both sides.
+// Diagnostics only: later training blocks are possible, unlike walk-forward.
+inline S blocked(const std::vector<S> &matrix, int held) {
+    S result;
+    const int n = int(matrix.front().size());
+    if (n < 120)
+        return result;
+    for (int a = 0; a < 6; a++) {
+        for (int b = held == 1 ? a : a + 1; b < (held == 1 ? a + 1 : 6); b++) {
+            double best = -INFINITY, selected = 0;
+            for (const auto &v : matrix) {
+                S fit, test;
+                for (int t = 0; t < n; ++t) {
+                    auto inside = [&](int j, int gap) {
+                        return t >= n * j / 6 - gap && t < n * (j + 1) / 6 + gap;
+                    };
+                    if (inside(a, 0) || inside(b, 0))
+                        test.push_back(v[t]);
+                    else if (!inside(a, 6) && !inside(b, 6))
+                        fit.push_back(v[t]);
+                }
+                const double z = score(fit);
+                if (z > best) {
+                    best = z;
+                    selected = std::accumulate(test.begin(), test.end(), 1.,
+                                               [](double w, double r) { return w * (1 + r); }) -
+                               1;
+                }
+            }
+            result.push_back(selected);
+        }
+    }
+    return result;
+}
 inline void compare(const std::vector<Bar> &train, SimConfig cfg) {
     std::vector<S> matrix;
     std::cout << R"(,"templates":[)";
@@ -98,6 +133,10 @@ inline void compare(const std::vector<Bar> &train, SimConfig cfg) {
     }
     std::cout << R"(],"selection":)";
     array(overfit(matrix));
+    std::cout << R"(,"purged":)";
+    array(blocked(matrix, 1));
+    std::cout << R"(,"combinations":)";
+    array(blocked(matrix, 2));
 }
 inline void forecast_report(const std::vector<Bar> &bars) {
     std::cout << R"(,"forecast":)";

@@ -196,3 +196,23 @@ TEST_CASE("Multiple stages and trailing stop use previous closes only") {
     CHECK(r.comparison[2].equity[10] == r.comparison[2].equity[9]);
 }
 } // namespace
+
+TEST_CASE("Conditional correlation rejects singular inputs and is symmetric") {
+    using namespace quant::study;
+    Series a,b;
+    for (int i = 0; i < 150; i++) {
+        a.push_back(.01 * std::sin(.22 * i));
+        b.push_back(.01 * std::cos(.17 * i) + .5 * a.back());
+    }
+    const auto x = dynamic_correlation(a, b), y = dynamic_correlation(b, a);
+    REQUIRE(x.size() == 3);
+    REQUIRE(y.size() == 3);
+    CHECK(x[0] + x[1] < 1);
+    CHECK(std::abs(x[2]) <= 1);
+    CHECK(x[2] == doctest::Approx(y[2]));
+    CHECK(dynamic_correlation(a, a).empty());
+    CHECK(dynamic_correlation(a, Series(a.size(), 0)).empty());
+    std::atomic<bool> stop{true};
+    CHECK_THROWS_AS(dynamic_correlation(a, b, &stop), std::runtime_error);
+    CHECK_THROWS_AS(dynamic_correlation(a, {}), std::invalid_argument);
+}

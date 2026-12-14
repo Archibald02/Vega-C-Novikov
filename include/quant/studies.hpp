@@ -54,6 +54,12 @@ Diagnostics diagnostics(const Series &residuals);
 /** ARIMA(p,1,q) with drift. Same training dates for every order, sequential one-step errors.
  * Volatility and Monte Carlo use observed log returns. No annualisation. */
 Forecast forecast(const History &bars, bool bic, unsigned seed, const std::atomic<bool> *cancel = nullptr);
+/** Two-stage conditional correlation for two already aligned log-return series.
+ * Empty result on degenerate residuals. Otherwise alpha, beta and next correlation.
+ * Parameters are estimated only from the supplied window, on a bounded grid. */
+Series dynamic_correlation(const Series &left, const Series &right,
+                           const std::atomic<bool> *cancel = nullptr);
+
 struct Allocation {
     Series weights;
     double mean = 0, sigma = 0;

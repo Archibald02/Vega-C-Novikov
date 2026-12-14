@@ -195,6 +195,55 @@ Volatility fit_volatility(const Series &data, int kind, const std::atomic<bool> 
     return fit;
 }
 } // namespace
+Series dynamic_correlation(const Series &left, const Series &right, const std::atomic<bool> *cancel) {
+    if (left.size() != right.size() || left.size() < 50 || left.size() > 5000)
+        throw std::invalid_argument("DCC requires 50..5000 aligned returns");
+    for (const auto *r : {&left, &right})
+        for (double x : *r)
+            if (!std::isfinite(x) || std::abs(x) > 100)
+                throw std::invalid_argument("Invalid log return");
+    const auto n = left.size();
+    const auto l = fit_volatility(left, 0, cancel), r = fit_volatility(right, 0, cancel);
+    if (l.sigma.size() != n || r.sigma.size() != n)
+        return {};
+    const auto ml = mean(left), mr = mean(right);
+    Series a(n), b(n), c(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double x = (left[i] - ml) / l.sigma[i], y = (right[i] - mr) / r.sigma[i];
+        a[i] = x * x;
+        b[i] = y * y;
+        c[i] = x * y;
+    }
+    const double aa = mean(a), bb = mean(b), cc = mean(c);
+    if (aa * bb - cc * cc <= 1e-10)
+        return {};
+    double best = INFINITY;
+    Series result;
+    for (int ia = 0; ia <= 19; ++ia) {
+        check(cancel);
+        for (int ib = 0; ib + ia <= 19; ++ib) {
+            const double alpha = ia * .05, beta = ib * .05, weight = 1 - alpha - beta;
+            double u = aa, v = bb, w = cc, loss = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                const double rho = w / std::sqrt(u * v), d = 1 - rho * rho;
+                if (!(d > 1e-12)) {
+                    loss = INFINITY;
+                    break;
+                }
+                loss += std::log(d) + (a[i] + b[i] - 2 * rho * c[i]) / d;
+                u = weight * aa + alpha * a[i] + beta * u;
+                v = weight * bb + alpha * b[i] + beta * v;
+                w = weight * cc + alpha * c[i] + beta * w;
+            }
+            if (loss < best) {
+                best = loss;
+                result = {alpha, beta, w / std::sqrt(u * v)};
+            }
+        }
+    }
+    return result;
+}
+
 Diagnostics diagnostics(const Series &residuals) {
     if (residuals.size() < 12 || residuals.size() > 5000)
         throw std::invalid_argument("Invalid sample length");

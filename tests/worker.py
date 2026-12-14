@@ -49,3 +49,8 @@ run(["v2", "5", "20", basic + " 8"], ok=False)
 run(["v2", "5", "20", "900" + basic[2:]], ok=False)
 run(["basket1"], data, False)
 run(["basket1"], b"0 0 0 0 20 0.2 0.05 0 0\nAAA 501\n", False)
+assert len(r["regimes"]) == 479
+assert all(0 <= value <= 1 for value in r["regimes"])
+assert len(r["purged"]) == 6 and len(r["combinations"]) == 15
+assert len(r["quantiles"]) == 3
+assert abs(r["quantiles"][1][1] - 0.9806859868) < 1e-6

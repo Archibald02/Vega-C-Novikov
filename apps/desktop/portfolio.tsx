@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from 'react'
 import { z } from 'zod'
 const nums = z.array(z.number())
 const schema = z.object({
+  dcc: nums,
   arimax: nums,
   sarimax: nums,
   system: z
@@ -328,6 +329,20 @@ export function Portfolio({ errors }: { errors: Record<string, string> }) {
             </details>
             <details>
               <summary>Эконометрика трёх рядов</summary>
+              <h3>DCC-GARCH, первые две бумаги</h3>
+              <p>
+                {r.dcc.length
+                  ? 'Оценка условной корреляции на первый шаг проверки — ' +
+                    r.dcc[2].toFixed(3) +
+                    '. Параметры α = ' +
+                    f(r.dcc[0]) +
+                    ', β = ' +
+                    f(r.dcc[1]) +
+                    '.'
+                  : 'Нет устойчивой оценки.'}{' '}
+                Нормируем остатки двух GARCH(1,1). Параметры корреляции выбраны на обучении по сетке 0,05
+                при сумме не выше 0,95.
+              </p>
               <h3>Прогноз однодневной логарифмической доходности {r.positions[0].symbol}</h3>
               <p>
                 На каждом шаге доступны только прошлые значения. Внешние факторы — вчерашние доходности

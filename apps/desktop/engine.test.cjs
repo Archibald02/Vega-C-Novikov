@@ -40,7 +40,17 @@ test('Holdout cannot change fitted windows or training diagnostics', async () =>
   const changed = structuredClone(demo)
   for (const bar of changed.slice(389)) for (let i = 2; i < 6; i++) bar[i] *= 1.5
   const next = await calculate(binary, changed, options, signal)
-  for (const k of ['fast', 'slow', 'stress', 'grid', 'bootstrap', 'folds'])
+  for (const k of [
+    'fast',
+    'slow',
+    'stress',
+    'grid',
+    'bootstrap',
+    'folds',
+    'purged',
+    'combinations',
+    'selection',
+  ])
     assert.deepEqual(next[k], r[k])
   assert.notDeepEqual(next.features, r.features)
 })
@@ -116,6 +126,8 @@ test('Portfolio inputs stay offline and all allocations ignore future prices', a
       return bars
     })
     assert.deepEqual(a.system, b.system)
+    assert.equal(a.dcc.length, 3)
+    assert.deepEqual(a.dcc, b.dcc)
     assert.deepEqual(
       a.positions.map((p) => p.weight),
       b.positions.map((p) => p.weight),

@@ -190,6 +190,15 @@ int main(int argc, char **argv) {
         array(series_lab::forecast({stats.log_returns}, x.split - 1, true, false));
         std::cout << R"(,"distributionChecks":)";
         array(series_lab::diagnostics(stats.log_returns));
+        std::cout << R"(,"regimes":)";
+        array(series_lab::regimes(stats.log_returns, x.split - 1));
+        std::cout << R"(,"quantiles":[)";
+        for (int i = 0; i < 3; i++) {
+            if (i)
+                std::cout << ',';
+            array(series_lab::conditional_quantile(stats.log_returns, x.split - 1, .1 + i * .4));
+        }
+        std::cout << ']';
         extra::compare(training, result.frozen);
         extra::forecast_report(x.bars);
         std::cout << "}\n";

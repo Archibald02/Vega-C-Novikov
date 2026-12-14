@@ -34,3 +34,18 @@ for key, expected in [("var", v.coefs[0]), ("irf", v.irf(5).orth_irfs[:, 0, :]),
                       ("beta", m.beta[:, 0]), ("alpha", m.alpha[:, 0])]:
     np.testing.assert_allclose(s[key], expected, atol=1e-7, rtol=1e-9)
     print(key, "OK")
+
+# Solve the same quantile problem independently by linear programming.
+from scipy.optimize import linprog
+single = json.loads(subprocess.check_output([sys.argv[1], "v1"], timeout=15,
+                                           input=(root / "docs/defense/example.sma").read_bytes()))
+r = np.diff(p[:, 0])
+n = len(r)-1
+X = np.c_[np.ones(n), r[:-1], np.eye(n), -np.eye(n)]
+for q, row in zip((.1, .5, .9), single["quantiles"], strict=True):
+    sol = linprog(np.r_[0., 0., np.full(n, q), np.full(n, 1-q)], A_eq=X, b_eq=r[1:],
+                  bounds=[(None, None), (-10, 10)] + [(0, None)] * (2*n),
+                  options={"primal_feasibility_tolerance": 1e-10})
+    assert sol.success
+    np.testing.assert_allclose(row[:2], sol.x[:2], atol=1e-7)
+    print("quantile", q, "OK")
